@@ -226,3 +226,7 @@ th.check, td.check { width: 32px; padding-right: 0 !important; }
 /* people list: a small picture (or initials) to the left of the name */
 .namecell { display: flex; align-items: center; gap: .65rem; }
 .avatar.small { width: 36px; height: 36px; font-size: .8rem; }
+
+.passkey-signin { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.passkey-signin p { margin: 0; }
+.plainlist .row { list-style: none; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; }

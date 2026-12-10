@@ -385,7 +385,11 @@ func (s *Server) passkeyLoginFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	_, cred, err := wa.FinishPasskeyLogin(handler, ch.sd, r)
 	if err != nil {
-		refuse("not accepted: "+err.Error(), "passkey")
+		why := err.Error()
+		if len(why) > 120 {
+			why = why[:120]
+		}
+		refuse("not accepted: "+why, "passkey")
 		return
 	}
 	if cred.Authenticator.CloneWarning {

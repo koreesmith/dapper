@@ -4,6 +4,13 @@
 
 Work in progress.
 
+### Passkeys
+- People can add passkeys under **My account** (confirming their password first) and sign in with one from the sign-in
+  page or the browser's username autofill. A passkey session is an ordinary session; suspended and locked people are
+  refused; a passkey whose counter goes backwards is refused and recorded. Administrators see how many passkeys a person
+  has and can remove them all. Passkeys are kept in `passkeys.json` in the data directory, not in LDAP, and need Dapper's
+  web address (Email page) to be a name, with the page on https. See [docs/passkeys.md](docs/passkeys.md).
+
 ### Email wording
 - **Email, Email wording** lets a server administrator rewrite the reset link, password-changed, welcome and expiry
   reminder messages, and the sender name, for each directory separately. Values such as `{link}` and `{username}` are

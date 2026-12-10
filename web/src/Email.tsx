@@ -79,7 +79,7 @@ export function Email() {
         </div>
         <label>Dapper's web address
           <input value={m.publicURL} onChange={(e) => set({ publicURL: e.target.value })} placeholder="https://dapper.example.org" autoCapitalize="none" spellCheck={false} />
-          <span className="sub">The address people type in their browser. Links in emails are built from this, so use the real one.</span>
+          <span className="sub">The address people type in their browser. Links in emails are built from this, so use the real one. Passkeys are tied to it too, and need a name (not a number) on an https page.</span>
         </label>
         <label className="inline"><input type="checkbox" checked={m.remindExpiry} onChange={(e) => set({ remindExpiry: e.target.checked })} /> Remind people by email before their password expires</label>
         <label className="inline"><input type="checkbox" checked={m.skipVerify} onChange={(e) => set({ skipVerify: e.target.checked })} /> Accept a mail server certificate that isn't trusted (not recommended)</label>
