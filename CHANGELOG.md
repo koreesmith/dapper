@@ -4,6 +4,15 @@
 
 Work in progress.
 
+### End dates
+- An account can have a last day, and so can a membership of a group. The day after, a check that runs every few hours
+  (and has a **Check now** button on the Email page) suspends the account the way the directory suspends people, or
+  removes the membership, and records it on Activity. Nothing is ever deleted, and the last administrator is never
+  suspended or removed. Dates can be set on a person, when adding someone to a group, when creating a person, in bulk
+  and from a CSV import, and are kept in LDAP (`shadowExpire` for accounts, a small `dapper` schema for memberships), so
+  backups and imports carry them. Optional reminders go to the person and to the administrators a week ahead. See
+  [docs/end-dates.md](docs/end-dates.md).
+
 ### Passkeys
 - People can add passkeys under **My account** (confirming their password first) and sign in with one from the sign-in
   page or the browser's username autofill. A passkey session is an ordinary session; suspended and locked people are

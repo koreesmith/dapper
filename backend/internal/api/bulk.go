@@ -47,6 +47,7 @@ var importColumns = map[string][]string{
 	"title":            {"title", "job title"},
 	"departmentNumber": {"department", "dept"},
 	"password":         {"password", "initial password"},
+	"endDate":          {"end date", "ends", "end", "expires", "account end date", "end on"},
 }
 
 type importRow struct {
@@ -114,7 +115,7 @@ func (s *Server) parseImport(text string, groups []string) ([]newPerson, []impor
 				attrs[f] = []string{v}
 			}
 		}
-		people = append(people, newPerson{Username: username, Attrs: attrs, Password: get(rec, "password"), Groups: groups})
+		people = append(people, newPerson{Username: username, Attrs: attrs, Password: get(rec, "password"), Groups: groups, EndDate: get(rec, "endDate")})
 		rows = append(rows, importRow{Row: i + 2, Username: username, Name: strings.TrimSpace(g + " " + sn), Status: "ready"})
 	}
 	return people, rows, nil
@@ -243,9 +244,15 @@ func (s *Server) bulkUsers(w http.ResponseWriter, r *http.Request, sess *session
 		DNs       []string `json:"dns"`
 		Group     string   `json:"group"`
 		Confirmed bool     `json:"confirmed"`
+		EndDate   string   `json:"endDate"` // for setEnd and addGroup; empty clears (setEnd) or means no end (addGroup)
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "Invalid request.")
+		return
+	}
+	end, err := parseEnd(in.EndDate)
+	if err != nil {
+		failLDAP(w, err)
 		return
 	}
 	if len(in.DNs) == 0 || len(in.DNs) > maxBulk {
@@ -254,6 +261,15 @@ func (s *Server) bulkUsers(w http.ResponseWriter, r *http.Request, sess *session
 	}
 	switch in.Action {
 	case "suspend", "restore":
+	case "setEnd":
+		if end != nil {
+			for _, dn := range in.DNs {
+				if eqFold(dn, sess.DN) {
+					fail(w, http.StatusBadRequest, "You can't give your own account an end date.")
+					return
+				}
+			}
+		}
 	case "delete":
 		if !in.Confirmed {
 			fail(w, http.StatusBadRequest, "Please confirm that you want to delete these accounts.")
@@ -288,8 +304,15 @@ func (s *Server) bulkUsers(w http.ResponseWriter, r *http.Request, sess *session
 					_, err = s.suspendPerson(c, sess, dn, in.Action == "suspend")
 				case "delete":
 					err = s.deletePerson(c, sess, dn)
+				case "setEnd":
+					if err = s.setEnd(c, dn, end); err == nil {
+						audit(sess, "user.end", dn, "date", dateText(end))
+					}
 				case "addGroup":
 					err = s.addMember(c, in.Group, dn)
+					if err == nil && end != nil {
+						err = s.setMemberEnd(c, in.Group, dn, end)
+					}
 				case "removeGroup":
 					err = s.removeMember(c, in.Group, dn)
 					if err == nil && eqFold(in.Group, s.c().Admin.GroupDN) {

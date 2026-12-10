@@ -28,7 +28,7 @@ Choose **I already have an LDAP server** instead to connect Dapper to a director
 ## What you get
 
 - OpenLDAP 2.6 with the memberOf, refint, ppolicy, unique, auditlog, lastbind and syncprov overlays available, and
-  the core, cosine, inetorgperson, nis and openssh-lpk schemas.
+  the core, cosine, inetorgperson, nis, openssh-lpk and dapper (member end dates) schemas.
 - **Encryption is required.** Port 389 accepts StartTLS and port 636 is LDAPS; plain, unencrypted connections are
   refused. On first start a self-signed certificate is made (valid ten years) for `localhost`, `openldap`,
   `LDAP_HOSTNAME` and anything in `LDAP_TLS_NAMES`. To use your own, put `tls.crt` and `tls.key` (and `ca.crt` if

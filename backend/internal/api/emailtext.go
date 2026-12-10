@@ -31,6 +31,7 @@ var placeholderHelp = map[string]string{
 	"when":     "“tomorrow” or “in 5 days”",
 	"days":     "the number of days left",
 	"date":     "the date the password expires",
+	"list":     "what is ending soon, one line each",
 	"time":     "when the password was changed",
 	"how":      "how it was changed (a sentence)",
 }
@@ -59,6 +60,21 @@ var emailKinds = []emailKind{
 		Body: "{greeting}\n\nThe password for the account \"{username}\" on {host} expires {when}, on {date}.\n\n" +
 			"To choose a new one, sign in at {url} and use \"Change password\" on the My account page.\n\n" +
 			"If it expires first, use \"Forgot your password?\" on the sign-in page, or ask an administrator to reset it.\n\n{site}\n"},
+}
+
+func init() {
+	emailKinds = append(emailKinds,
+		emailKind{ID: "ending", Title: "Account ending reminder", When: "Sent a week before an account's end date, when reminders for the person are turned on under Account end dates.",
+			Placeholders: []string{"greeting", "name", "username", "site", "host", "url", "when", "days", "date"},
+			Subject:      "Your {site} account ends {when}",
+			Body: "{greeting}\n\nThe account \"{username}\" on {host} ends {when}, on {date}. After that you won't be able to sign in.\n\n" +
+				"If you think this is a mistake, contact your administrator.\n\n{site}\n"},
+		emailKind{ID: "ending-admin", Title: "Ending soon, for administrators", When: "Sent to the administrators when accounts or group memberships are about to end, when reminders for administrators are turned on.",
+			Placeholders: []string{"greeting", "name", "username", "site", "host", "url", "days", "list"}, Required: []string{"list"},
+			Subject: "Ending soon on {site}",
+			Body: "{greeting}\n\nThese end within the next {days} days on {host}:\n\n{list}\n\n" +
+				"An account whose day has passed is suspended, never deleted, and a group membership is removed. To change a date, open the person or the group at {url}\n\n{site}\n"},
+	)
 }
 
 func kindByID(id string) (emailKind, bool) {

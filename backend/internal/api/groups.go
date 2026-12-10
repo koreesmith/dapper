@@ -10,6 +10,7 @@ import (
 
 	"github.com/koreesmith/dapper/backend/internal/config"
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
+	"github.com/koreesmith/dapper/backend/internal/lifecycle"
 	"github.com/koreesmith/dapper/backend/internal/session"
 	"github.com/koreesmith/dapper/backend/internal/users"
 )
@@ -85,6 +86,7 @@ type membership struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Primary bool   `json:"primary,omitempty"`
+	EndDate string `json:"endDate,omitempty"` // the last day of this membership
 }
 
 func (s *Server) memberships(c *ldapclient.Client, personDN, username, gid string) ([]membership, error) {
@@ -420,6 +422,7 @@ type groupMember struct {
 	DN       string `json:"dn"`
 	Username string `json:"username"`
 	Name     string `json:"name"`
+	EndDate  string `json:"endDate,omitempty"`
 }
 
 // resolveUIDs looks up people by username, returning those found and keeping unknown names.
@@ -488,6 +491,13 @@ func (s *Server) getGroup(w http.ResponseWriter, r *http.Request, _ *session.Ses
 			out.Members = append(out.Members, mem)
 		}
 		out.Members = append(out.Members, s.resolveUIDs(c, g.MemberUIDs)...)
+		if ends := s.memberEnds(c)[strings.ToLower(dn)]; len(ends) > 0 {
+			for i := range out.Members {
+				if d, ok := ends[strings.ToLower(out.Members[i].Username)]; ok {
+					out.Members[i].EndDate = d.Format(lifecycle.Layout)
+				}
+			}
+		}
 		if g.GID != "" && !g.IsDNGroup() {
 			es, err := c.SearchAttrs(s.c().Users.BaseDN, "(gidNumber="+ldapEscape(g.GID)+")", users.Attrs, 0)
 			if err != nil && !ldapclient.IsCode(err, ldapclient.CodeNoSuchObject) {
@@ -558,12 +568,21 @@ func (s *Server) changeMember(add bool) handler {
 			return
 		}
 		member := r.URL.Query().Get("member")
+		endText := ""
 		if member == "" && r.Body != nil {
-			var in struct{ Member string }
+			var in struct {
+				Member  string
+				EndDate string `json:"endDate"`
+			}
 			_ = json.NewDecoder(r.Body).Decode(&in)
-			member = in.Member
+			member, endText = in.Member, in.EndDate
 		}
 		if member, err = s.userDN(member); err != nil {
+			failLDAP(w, err)
+			return
+		}
+		end, err := parseEnd(endText)
+		if err != nil {
 			failLDAP(w, err)
 			return
 		}
@@ -573,9 +592,21 @@ func (s *Server) changeMember(add bool) handler {
 		}
 		if !s.withSvc(w, func(c *ldapclient.Client) error {
 			if add {
-				return s.addMember(c, gdn, member)
+				if err := s.addMember(c, gdn, member); err != nil {
+					return err
+				}
+				if end != nil {
+					return s.setMemberEnd(c, gdn, member, end)
+				}
+				return nil
 			}
-			return s.removeMember(c, gdn, member)
+			if err := s.removeMember(c, gdn, member); err != nil {
+				return err
+			}
+			if uid, err := personUID(c, member); err == nil {
+				_ = s.setMemberEnd2(c, gdn, uid) // a date for a membership that no longer exists
+			}
+			return nil
 		}) {
 			return
 		}
@@ -585,7 +616,11 @@ func (s *Server) changeMember(add bool) handler {
 		} else if eqFold(gdn, s.c().Admin.GroupDN) {
 			s.sessions.RevokeFor(member, "") // admin rights are decided at sign-in, so end their sessions now
 		}
-		audit(sess, act, gdn, "member", member)
+		if add && end != nil {
+			audit(sess, act, gdn, "member", member, "ends", dateText(end))
+		} else {
+			audit(sess, act, gdn, "member", member)
+		}
 		writeJSON(w, map[string]string{"status": "ok"})
 	}
 }

@@ -53,10 +53,13 @@ type State struct {
 func key(dn string, expiry time.Time) string { return dn + "|" + strconv.FormatInt(expiry.Unix(), 10) }
 
 // Open loads the state. A missing or unreadable file starts empty (the worst case is one repeated reminder).
-func Open(dataDir string) *State {
+func Open(dataDir string) *State { return OpenAs(dataDir, "reminders.json") }
+
+// OpenAs is Open for another kind of reminder, kept in its own file.
+func OpenAs(dataDir, file string) *State {
 	s := &State{sent: map[string]int{}}
 	if dataDir != "" {
-		s.path = filepath.Join(dataDir, "reminders.json")
+		s.path = filepath.Join(dataDir, file)
 		if b, err := os.ReadFile(s.path); err == nil {
 			_ = json.Unmarshal(b, &s.sent)
 		}

@@ -33,6 +33,15 @@ type Directory struct {
 	// Messages is this directory's own wording for the emails Dapper sends, and its sender name. It is not one of
 	// the flat settings fields: it is carried through saves of them (see syncDirectory) and changed on its own.
 	Messages Messages `yaml:"messages,omitempty"`
+
+	// Lifecycle is what this directory does around end dates. Like Messages it is not a flat settings field.
+	Lifecycle Lifecycle `yaml:"lifecycle,omitempty"`
+}
+
+// Lifecycle holds a directory's choices about end dates: whether a reminder goes out a week before one.
+type Lifecycle struct {
+	RemindPerson bool `yaml:"remindPerson,omitempty" json:"remindPerson"` // email the person whose account is ending
+	RemindAdmins bool `yaml:"remindAdmins,omitempty" json:"remindAdmins"` // email the administrators about accounts and memberships ending
 }
 
 // Messages is the wording of a directory's emails. A kind with no entry uses Dapper's built-in wording, and an empty
@@ -107,7 +116,7 @@ func (c *Settings) syncDirectory() []Directory {
 	list := append([]Directory(nil), c.Directories...)
 	for i := range list {
 		if list[i].ID == id {
-			d.Messages = list[i].Messages
+			d.Messages, d.Lifecycle = list[i].Messages, list[i].Lifecycle
 			d.Name, d.Suffix = list[i].Name, list[i].Suffix
 			if d.Suffix == "" {
 				d.Suffix = SuffixOf(d.Users.BaseDN)
@@ -439,6 +448,30 @@ func (s *Store) SetMessages(id string, m Messages) error {
 	for i := range list {
 		if list[i].ID == id {
 			list[i].Messages = m
+			c.Directories = list
+			return s.saveList(&c)
+		}
+	}
+	return fmt.Errorf("there is no directory called %q", id)
+}
+
+// LifecycleOf is a directory's end date choices.
+func (s *Store) LifecycleOf(id string) Lifecycle {
+	for _, d := range s.Get().Directories {
+		if d.ID == id || id == "" && d.ID == s.Get().Dir {
+			return d.Lifecycle
+		}
+	}
+	return Lifecycle{}
+}
+
+// SetLifecycle saves a directory's end date choices.
+func (s *Store) SetLifecycle(id string, l Lifecycle) error {
+	c := *s.Get()
+	list := append([]Directory(nil), c.Directories...)
+	for i := range list {
+		if list[i].ID == id {
+			list[i].Lifecycle = l
 			c.Directories = list
 			return s.saveList(&c)
 		}

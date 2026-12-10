@@ -33,6 +33,8 @@ var directoryRoutes = []string{
 	"GET /api/admin/users", "GET /api/admin/groups", "GET /api/admin/settings", "GET /api/admin/audit",
 	"GET /api/admin/service-accounts", "GET /api/admin/connect", "GET /api/admin/children",
 	"POST /api/admin/mail/reminders",
+	"GET /api/admin/lifecycle", "PUT /api/admin/lifecycle", "POST /api/admin/lifecycle/run",
+	"PUT /api/admin/user/end?dn=uid=x,ou=People,dc=b,dc=com", "PUT /api/admin/group/member/end?dn=cn=g,ou=Group,dc=b,dc=com&member=uid=x,ou=People,dc=b,dc=com",
 	"GET /api/admin/user/passkeys?dn=uid=x,ou=People,dc=b,dc=com", "DELETE /api/admin/user/passkeys?dn=uid=x,ou=People,dc=b,dc=com",
 }
 

@@ -24,16 +24,22 @@ export interface User {
 export interface UserPage { users: User[]; total: number; page: number; pageSize: number; truncated: boolean }
 export interface UserQuery { q: string; sort: string; dir: "asc" | "desc"; status: string; page: number; pageSize: number }
 
+export interface EndItem { kind: "account" | "membership"; name: string; dn: string; group?: string; groupDn?: string; date: string; daysLeft: number }
+export interface LifecycleInfo {
+  remindPerson: boolean; remindAdmins: boolean; mailOn: boolean; reminderDays: number; memberEnds: boolean; upcoming: EndItem[];
+  last: { at?: string; suspended?: number; removed?: number; reminded?: number; skipped?: string[]; error?: string };
+}
+
 export type GroupKind = "shared" | "linux" | "personal";
 export interface PersonDetail {
-  dn: string; username: string; name: string; suspended: boolean; isSelf: boolean; ou?: string; hasPhoto?: boolean;
-  fields: FieldValue[]; groups: { dn: string; name: string; kind: GroupKind; primary?: boolean }[];
+  dn: string; username: string; name: string; suspended: boolean; isSelf: boolean; ou?: string; hasPhoto?: boolean; endDate?: string;
+  fields: FieldValue[]; groups: { dn: string; name: string; kind: GroupKind; primary?: boolean; endDate?: string }[];
 }
 export interface Unit { dn: string; name: string; parent?: string; depth: number; people: number; children: number; root?: boolean }
 export interface CertInfo { subject: string; issuer: string; notBefore: string; notAfter: string; daysLeft: number; expired: boolean; names: string[]; selfSigned: boolean }
 export interface ServerConfig {
   database: string; suffix: string; rootDN: string; serviceAccount: string;
-  schemas: string[]; sshKeysSchema: boolean;
+  schemas: string[]; sshKeysSchema: boolean; endDatesSchema: boolean;
   indexes: { raw: string; attrs: string[]; types: string[] }[];
   acl: string[];
   tls: { cert: string; key: string; ca: string; ciphers?: string; served?: CertInfo; servedError?: string };
@@ -45,7 +51,7 @@ export interface Profile { dn: string; username: string; name: string; fields: F
 export interface GroupSummary { dn: string; name: string; kind: GroupKind; gid?: string; members: number; admin?: boolean }
 export interface GroupPage { groups: GroupSummary[]; total: number; page: number; pageSize: number; counts: Partial<Record<GroupKind, number>> }
 export interface GroupQuery { kind?: string; q?: string; page?: number; pageSize?: number }
-export interface GroupMember { dn: string; username: string; name: string }
+export interface GroupMember { dn: string; username: string; name: string; endDate?: string }
 export interface GroupDetail { dn: string; name: string; kind: GroupKind; gid?: string; members: GroupMember[]; primaryMembers: GroupMember[]; protected?: string }
 export interface SettingsIO {
   ldap: { url: string; startTLS: boolean; skipVerify: boolean; bindDN: string; bindPassword?: string; bindPasswordSet?: boolean };
@@ -281,9 +287,15 @@ export const api = {
   person: (dn: string) => req<PersonDetail>(`/api/admin/user?${q(dn)}`),
   importUsers: (csv: string, dryRun: boolean, groups: string[]) =>
     req<ImportResult>("/api/admin/users/import", json("POST", { csv, dryRun, groups })),
-  bulkUsers: (action: string, dns: string[], group = "", confirmed = false) =>
-    req<BulkResult>("/api/admin/users/bulk", json("POST", { action, dns, group, confirmed })),
-  createPerson: (b: { username: string; attrs: Attrs; password?: string; groups: string[]; ou?: string; sendWelcome?: boolean }) =>
+  bulkUsers: (action: string, dns: string[], group = "", confirmed = false, endDate = "") =>
+    req<BulkResult>("/api/admin/users/bulk", json("POST", { action, dns, group, confirmed, endDate })),
+  setUserEnd: (dn: string, endDate: string) => req<{ endDate: string }>(`/api/admin/user/end?${q(dn)}`, json("PUT", { endDate })),
+  setMemberEnd: (group: string, member: string, endDate: string) =>
+    req<{ endDate: string }>(`/api/admin/group/member/end?dn=${encodeURIComponent(group)}&member=${encodeURIComponent(member)}`, json("PUT", { endDate })),
+  lifecycle: () => req<LifecycleInfo>("/api/admin/lifecycle"),
+  saveLifecycle: (b: { remindPerson: boolean; remindAdmins: boolean }) => req("/api/admin/lifecycle", json("PUT", b)),
+  runLifecycle: () => req<{ suspended: number; removed: number; reminded: number; skipped: string[] }>("/api/admin/lifecycle/run", { method: "POST" }),
+  createPerson: (b: { username: string; attrs: Attrs; password?: string; groups: string[]; ou?: string; sendWelcome?: boolean; endDate?: string }) =>
     req<{ dn: string; username: string; temporaryPassword?: string; welcome?: { sent: boolean; message: string } }>("/api/admin/users", json("POST", b)),
   updatePerson: (dn: string, attrs: Attrs) => req<{ changed: number }>(`/api/admin/user?${q(dn)}`, json("PATCH", { attrs })),
   suspend: (dn: string) => req<{ dn: string }>(`/api/admin/user/suspend?${q(dn)}`, { method: "POST" }),
@@ -327,7 +339,7 @@ export const api = {
     req<GIDPreview & { ok?: boolean; moved?: number; preview?: GIDPreview }>("/api/admin/group/gid", json("POST", { dn, gid, movePeople, confirmed })),
   personGID: (dn: string, gid: string, confirmed = false) => req<PersonGIDPreview & { ok?: boolean }>("/api/admin/user/gid", json("POST", { dn, gid, confirmed })),
   createLinuxGroup: (name: string, gid: string, adopt = false) => req<{ dn: string }>("/api/admin/groups", json("POST", { name, kind: "linux", gid, adopt })),
-  addMember: (group: string, member: string) => req(`/api/admin/group/members?${q(group)}`, json("POST", { member })),
+  addMember: (group: string, member: string, endDate = "") => req(`/api/admin/group/members?${q(group)}`, json("POST", { member, endDate })),
   removeMember: (group: string, member: string) =>
     req(`/api/admin/group/members?${q(group)}&member=${encodeURIComponent(member)}`, { method: "DELETE" }),
 

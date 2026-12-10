@@ -38,6 +38,7 @@ func (s *Server) sampleVars(k emailKind, site string) map[string]string {
 	v := emailVars(site, hostOf(url), url, "Alex", "alex")
 	v["link"] = url + "/#/reset/EXAMPLE-ONLY-NOT-A-REAL-LINK"
 	v["when"], v["days"], v["date"] = "in 5 days", "5", "15 January 2027"
+	v["list"] = "- Sam Rivera's account ends on 15 January 2027\n- Pat Lee leaves the group staff on 15 January 2027"
 	v["time"], v["how"] = "10 December 2026 at 14:30 UTC", "An administrator set a new password for you."
 	return v
 }

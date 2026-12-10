@@ -26,6 +26,8 @@ manage users **without knowing LDAP**. The first release targets **OpenLDAP**.
   ([docs/application-accounts.md](docs/application-accounts.md))
 - **Move an existing directory into that server** with a check, a repeatable copy, a switch and a rollback, keeping
   every name and password ([docs/migrating.md](docs/migrating.md))
+- **End dates** for accounts and group memberships: suspended or removed on the day, never deleted
+  ([docs/end-dates.md](docs/end-dates.md))
 - **Passkeys:** people can sign in with a fingerprint, face, screen lock or security key, with their password still
   there as a fallback ([docs/passkeys.md](docs/passkeys.md))
 - **Several directories on one server** (a server Dapper runs): each with its own people, groups, settings and

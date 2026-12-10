@@ -6,7 +6,7 @@ const LABELS: Record<string, string> = {
   login: "Signed in", "login.failed": "Failed sign-in", "login.blocked": "Sign-in blocked (too many tries)",
   "user.create": "Created an account", "user.welcome": "Sent a welcome email", "user.update": "Edited an account", "user.suspend": "Suspended an account",
   "user.restore": "Restored an account", "user.delete": "Deleted an account", "user.password.reset": "Reset a password",
-  "user.gid.change": "Changed a primary group", "user.import": "Imported accounts", "user.bulk": "Bulk change to accounts",
+  "user.end": "Changed an account end date", "group.member.end": "Changed a membership end date", "lifecycle.check": "Ran the end date check", "lifecycle.run": "Ran the end date check by hand", "lifecycle.settings": "Changed end date reminders", "user.gid.change": "Changed a primary group", "user.import": "Imported accounts", "user.bulk": "Bulk change to accounts",
   "password.change": "Changed their own password", "password.forgot": "Asked for a password reset link",
   "password.forgot.blocked": "Password reset requests blocked (too many)", "password.reset": "Chose a new password from an emailed link",
   "password.reset.refused": "Refused a password reset link that wasn't valid", "mail.update": "Changed email settings",

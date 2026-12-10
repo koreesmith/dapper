@@ -184,7 +184,7 @@ func (s *Server) serverGet(w http.ResponseWriter, _ *http.Request, sess *session
 
 	writeJSON(w, map[string]any{
 		"database": st.DBDN, "suffix": st.Suffix, "rootDN": first(db.Values("olcRootDN")),
-		"schemas": schemas, "sshKeysSchema": classes["ldappublickey"],
+		"schemas": schemas, "sshKeysSchema": classes["ldappublickey"], "endDatesSchema": classes["dappertimedgroup"],
 		"indexes": parseIndexes(db.Values("olcDbIndex")), "acl": acl, "tls": tlsOut, "replication": repl,
 		"serviceAccount": cfg.LDAP.BindDN, "directory": s.directoryNote(),
 	})
@@ -200,7 +200,7 @@ func nonNil(v []string) []string {
 // ---- changes ----
 
 type serverRequest struct {
-	Kind      string   `json:"kind"` // schema.sshkeys, index.add, index.remove, acl.set, tls.set
+	Kind      string   `json:"kind"` // schema.sshkeys, schema.enddates, index.add, index.remove, acl.set, tls.set
 	Attr      string   `json:"attr"`
 	Types     []string `json:"types"`
 	Rules     []string `json:"rules"`
@@ -209,6 +209,11 @@ type serverRequest struct {
 	CA        string   `json:"ca"`
 	Confirmed bool     `json:"confirmed"`
 }
+
+// The schema that lets a group keep end dates for its members (see lifecycle.go). The same text is in
+// openldap/schema/dapper.ldif, which new servers load at first start.
+const endDatesLDIFAttr = "( 2.25.87821971316296122615289055636088069088.1 NAME 'dapperMemberEnd' DESC 'A group member and the last day of their membership, written as a date and the uid of the member, such as 2027-01-31 ann' EQUALITY caseExactMatch SUBSTR caseExactSubstringsMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )"
+const endDatesLDIFClass = "( 2.25.87821971316296122615289055636088069088.2 NAME 'dapperTimedGroup' DESC 'A group some of whose members have an end date' SUP top AUXILIARY MAY dapperMemberEnd )"
 
 const sshSchemaLDIFAttr = "( 1.3.6.1.4.1.24552.500.1.1.1.13 NAME 'sshPublicKey' DESC 'MANDATORY: OpenSSH Public key' EQUALITY octetStringMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.40 )"
 const sshSchemaLDIFClass = "( 1.3.6.1.4.1.24552.500.1.1.2.0 NAME 'ldapPublicKey' DESC 'MANDATORY: OpenSSH LPK objectclass' SUP top AUXILIARY MAY ( sshPublicKey $ uid ) )"
@@ -235,6 +240,19 @@ func (s *Server) buildServerPlan(cc *ldapclient.Client, st *overlays.State, req 
 			"olcAttributeTypes": {sshSchemaLDIFAttr}, "olcObjectClasses": {sshSchemaLDIFClass},
 		}})
 		p.Summary = append(p.Summary, "Teach the server about SSH public keys by adding the standard OpenSSH “openssh-lpk” schema (the sshPublicKey attribute and the ldapPublicKey class).")
+		p.Warnings = append(p.Warnings, "Schemas can be added but not removed while the server is running. This one only adds new names, so it won't affect existing data.")
+		return p, "", nil
+
+	case "schema.enddates":
+		classes, _ := cc.ObjectClassNames()
+		if classes["dappertimedgroup"] {
+			return nil, "", validationError("The server already understands end dates for group members (the dapperTimedGroup class is loaded).")
+		}
+		p.Ops = append(p.Ops, overlays.Op{Target: "config", Kind: "add", DN: "cn=dapper,cn=schema,cn=config", Attrs: map[string][]string{
+			"objectClass": {"olcSchemaConfig"}, "cn": {"dapper"},
+			"olcAttributeTypes": {endDatesLDIFAttr}, "olcObjectClasses": {endDatesLDIFClass},
+		}})
+		p.Summary = append(p.Summary, "Teach the server to keep end dates for group members by adding Dapper's small “dapper” schema (the dapperMemberEnd attribute and the dapperTimedGroup class).")
 		p.Warnings = append(p.Warnings, "Schemas can be added but not removed while the server is running. This one only adds new names, so it won't affect existing data.")
 		return p, "", nil
 

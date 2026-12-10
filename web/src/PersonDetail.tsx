@@ -6,6 +6,7 @@ import { changedAttrs, FieldEditor, FormState, initialValues, Modal, Notice, Sec
 import { go, href } from "./router";
 import { PhotoPanel } from "./Photo";
 import { PersonPasskeys } from "./Passkeys";
+import { EndDateEditor, EndDateInput, niceDate } from "./EndDates";
 import { ChangePrimaryGroup } from "./GroupIDs";
 
 export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
@@ -17,6 +18,7 @@ export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
   const [allGroups, setAllGroups] = useState<GroupSummary[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
   const [pv, setPv] = useState(0);
+  const [groupEnd, setGroupEnd] = useState("");
 
   const load = useCallback(() => api.person(dn).then((d) => {
     setP(d); setForm(initialValues(d.fields));
@@ -110,6 +112,14 @@ export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
 
       <PersonPasskeys dn={p.dn} name={p.name} />
 
+      <div className="panel">
+        <h3>Account end date</h3>
+        <p className="sub">{p.endDate
+          ? <>This account ends on <strong>{niceDate(p.endDate)}</strong>. The day after, it is suspended. Nothing is deleted.</>
+          : "This account has no end date."}</p>
+        {!p.isSelf && <EndDateEditor current={p.endDate} what={p.name} onSave={async (d) => { await api.setUserEnd(p.dn, d); await load(); }} />}
+      </div>
+
       {me.features.groups && (
         <div className="panel">
           <h3>Groups</h3>
@@ -119,6 +129,7 @@ export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
               <li key={g.dn} title={g.primary ? "Their primary group on Linux (set by their group ID)" : KIND_LABEL[g.kind]}>
                 <a href={href("#/group", g.dn)}>{g.name}</a>
                 {g.primary && <span className="sub"> primary</span>}
+                {g.endDate && <span className="sub"> until {niceDate(g.endDate)}</span>}
                 {g.kind === "personal" || g.primary ? null : (
                   <button className="plain" aria-label={`Remove from ${g.name}`} onClick={async () => {
                     try { await api.removeMember(g.dn, p.dn); await load(); } catch (x) { setMsg({ kind: "error", text: (x as Error).message }); }
@@ -128,15 +139,25 @@ export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
             ))}
           </ul>
           {addable.length > 0 && (
+            <>
+            <EndDateInput value={groupEnd} onChange={setGroupEnd} label="Membership ends on" hint="Set this before choosing a group, or leave it empty." />
             <label className="inline">Add to group
               <select value="" onChange={async (e) => {
                 if (!e.target.value) return;
-                try { await api.addMember(e.target.value, p.dn); await load(); } catch (x) { setMsg({ kind: "error", text: (x as Error).message }); }
+                try { await api.addMember(e.target.value, p.dn, groupEnd); setGroupEnd(""); await load(); } catch (x) { setMsg({ kind: "error", text: (x as Error).message }); }
               }}>
                 <option value="">Choose a group…</option>
                 {addable.map((g) => <option key={g.dn} value={g.dn}>{g.name}</option>)}
               </select>
             </label>
+            </>
+          )}
+          {p.groups.some((g) => g.endDate) && (
+            <ul className="plainlist">
+              {p.groups.filter((g) => g.endDate).map((g) => (
+                <li key={g.dn}>{g.name}: <EndDateEditor current={g.endDate} what={`the ${g.name} group`} onSave={async (d) => { await api.setMemberEnd(g.dn, p.dn, d); await load(); }} /></li>
+              ))}
+            </ul>
           )}
         </div>
       )}
