@@ -130,12 +130,12 @@ export interface ImportRequest {
   source: ImportSource; name: string; settings: SettingsIO; adminUsername: string; skipUnsupported: boolean; keepManager: boolean;
   features: { memberOf: boolean; refint: boolean }; confirmed?: boolean;
 }
-export interface ImportResult {
+export interface DirectoryImportResult {
   sourceEntries: number; added: number; updated: number; unchanged: number; skipped: number; failed: number; failures?: string[];
   identical: number; mismatched: number; mismatchSample?: string[]; extras: number; extrasSample?: string[]; verified: boolean;
-  managerDN: string; managerKept: boolean; id: string; name: string; suffix: string; registered: boolean; managerPassword?: string;
+  managerDN: string; managerKept: boolean; id: string; name: string; suffix: string; registered: boolean; managerPassword?: string; checklist?: string[];
 }
-export interface ImportJob { running: boolean; phase: string; done: number; total: number; error?: string; result?: ImportResult }
+export interface ImportJob { running: boolean; phase: string; done: number; total: number; error?: string; result?: DirectoryImportResult }
 
 export interface CertView { subject: string; issuer: string; notBefore: string; notAfter: string; daysLeft: number; expired: boolean; names: string[]; selfSigned: boolean }
 export interface CAState { set: boolean; error?: string; cert?: CertView; pem?: string }

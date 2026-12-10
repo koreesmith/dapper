@@ -41,6 +41,8 @@ jobs:
         run: docker build -t dapper-ldap:ci openldap
       - name: Smoke test (first start, TLS required, overlays, passwords, restart)
         run: ./scripts/e2e-ldap-image.sh dapper-ldap:ci
+      - name: Importing a domain from another server (two real servers)
+        run: ./scripts/e2e-import.sh "" dapper-ldap:ci
       - name: Scan for known vulnerabilities (fixed ones only)
         uses: aquasecurity/trivy-action@v0.35.0
         with:

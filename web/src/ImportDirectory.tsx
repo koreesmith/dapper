@@ -164,6 +164,13 @@ function Progress({ job, onFinished, onBack, again, canAgain }: { job: ImportJob
             </>
           )}
           {r.managerKept && <p className="sub">The directory manager is the old one, with the same password.</p>}
+          {r.checklist && r.checklist.length > 0 && (
+            <div className="panel">
+              <h3>Now move your machines over</h3>
+              <ol>{r.checklist.map((c) => <li key={c}>{c}</li>)}</ol>
+              <div className="formactions"><button onClick={() => navigator.clipboard?.writeText(r.checklist!.map((c, i) => `${i + 1}. ${c}`).join("\n"))}>Copy the checklist</button></div>
+            </div>
+          )}
         </>
       )}
       <div className="formactions">

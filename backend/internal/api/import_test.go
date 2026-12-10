@@ -136,3 +136,23 @@ func TestDialImportSourceValidatesInput(t *testing.T) {
 		}
 	}
 }
+
+func TestImportChecklistFitsAnImport(t *testing.T) {
+	r := &importResult{}
+	l := importChecklist("ldap.example.org", "636", "dc=acme,dc=com", r, false, "ldap://old:389")
+	all := strings.Join(l, "\n")
+	for _, want := range []string{"ldaps://ldap.example.org:636", "dc=acme,dc=com", "Run the copy again just before the switch", "certificate", "sssd", "access rules", "NEW directory manager", "(ldap://old:389) switched off or read-only"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("the checklist should mention %q:\n%s", want, all)
+		}
+	}
+	for _, not := range []string{"Rollback", "rollback", "Password expiry clocks", "—"} {
+		if strings.Contains(all, not) {
+			t.Errorf("an import has no %q:\n%s", not, all)
+		}
+	}
+	kept := strings.Join(importChecklist("", "3636", "dc=x,dc=org", r, true, "ldap://old"), "\n")
+	if !strings.Contains(kept, "<this server's address>:3636") || !strings.Contains(kept, "same one as on the old server") {
+		t.Errorf("kept manager, unknown host:\n%s", kept)
+	}
+}

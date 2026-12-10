@@ -26,6 +26,11 @@ manage users **without knowing LDAP**. The first release targets **OpenLDAP**.
   ([docs/application-accounts.md](docs/application-accounts.md))
 - **Move an existing directory into that server** with a check, a repeatable copy, a switch and a rollback, keeping
   every name and password ([docs/migrating.md](docs/migrating.md))
+- **Several directories on one server** (a server Dapper runs): each with its own people, groups, settings and
+  administrators, plus server administrators, per-directory backups and exports
+  ([docs/directories.md](docs/directories.md))
+- **Import a domain from another server** as a new directory, with a check, a verified and repeatable copy, and a
+  cutover checklist, keeping every name and password ([docs/importing.md](docs/importing.md))
 - An **Advanced** view for working with raw LDAP entries when you need to
 
 Light, Dark and Sepia themes. Everything is built to work with your existing server: nothing
