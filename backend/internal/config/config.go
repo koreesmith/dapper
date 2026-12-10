@@ -251,7 +251,11 @@ type Store struct {
 }
 
 // Static wraps an already-built config (used by tests).
-func Static(c *Config) *Store { c.WithDefaults(); return &Store{cfg: c, locked: map[string]bool{}} }
+func Static(c *Config) *Store {
+	c.WithDefaults()
+	c.ensureDirectory()
+	return &Store{cfg: c, locked: map[string]bool{}}
+}
 
 // Open loads optional YAML, then UI-saved settings, then environment overrides.
 // A missing or incomplete configuration is not an error: Dapper starts in setup mode.
@@ -295,6 +299,7 @@ func Open(yamlPath string) (*Store, error) {
 	if len(c.Directories) > 0 {
 		c.Directories = c.syncDirectory()
 	}
+	c.ensureDirectory()
 	s.cfg = c
 	return s, nil
 }

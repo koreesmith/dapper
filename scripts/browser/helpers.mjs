@@ -12,7 +12,8 @@ export function ok(name, cond, detail) {
 
 /** Opens a browser and returns what a test needs; call finish() at the end for the exit code. */
 export async function start(viewport = { width: 1100, height: 900 }) {
-  const browser = await chromium.launch();
+  // CHROMIUM_PATH lets a machine with a different Playwright browser build run the tests.
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
   const consoleErrors = [];

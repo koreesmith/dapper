@@ -210,6 +210,17 @@ func (s *Store) Directories() []DirectoryInfo {
 // own. The boolean is false if there is no such directory.
 func (s *Store) View(id string) (*Config, bool) {
 	base := s.Get()
+	if len(base.Directories) == 0 {
+		// Nothing has been saved yet (a new install, or a test): the flat settings are the only directory.
+		if id == "" {
+			v := *base
+			return &v, true
+		}
+		return nil, false
+	}
+	if id == "" {
+		id = base.Directories[0].ID
+	}
 	for _, d := range base.Directories {
 		if d.ID == id {
 			v := *base
@@ -279,4 +290,31 @@ func validateDirectories(list []Directory) error {
 		}
 	}
 	return nil
+}
+
+// DirectoryOf returns the id of the directory that holds dn, if any. Directories never overlap, so there
+// is at most one.
+func (s *Store) DirectoryOf(dn string) (string, bool) {
+	if len(s.Get().Directories) == 0 {
+		return "", true // the one implicit directory
+	}
+	for _, d := range s.Get().Directories {
+		if d.Suffix != "" && WithinOrEqual(d.Suffix, dn) {
+			return d.ID, true
+		}
+	}
+	// An external server: one directory whose suffix Dapper doesn't know.
+	if list := s.Get().Directories; len(list) == 1 && list[0].Suffix == "" {
+		return list[0].ID, true
+	}
+	return "", false
+}
+
+// ensureDirectory gives a configured install its directory list. A deployment set up only with
+// environment variables has no settings file to lift one from.
+func (c *Config) ensureDirectory() {
+	if len(c.Directories) == 0 && len(c.Missing()) == 0 {
+		c.Directories = c.syncDirectory()
+		c.Dir = c.Directories[0].ID
+	}
 }

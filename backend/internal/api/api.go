@@ -31,7 +31,7 @@ type core struct {
 	sessions *session.Store
 	limit    *limiter
 	resets   *resets.Store
-	remind   reminderRun              // the expiry reminders: what the last check did
+	remind   remindRuns               // the expiry reminders: what the last check of each directory did
 	sender   func(mail.Message) error // tests replace the real mail sender
 
 	mig        migState // a migration into a Dapper-run server, if one is under way
@@ -49,6 +49,16 @@ type Server struct {
 
 // scope returns a Server for one directory. It shares all state with s.
 func (s *Server) scope(dir string) *Server { return &Server{core: s.core, dir: dir} }
+
+// scopeOfDN returns a Server for the directory that holds dn, or nil if no directory does. It is how
+// a one-time link (which only knows the account it is for) finds the right directory.
+func (s *Server) scopeOfDN(dn string) *Server {
+	id, ok := s.store.DirectoryOf(dn)
+	if !ok {
+		return nil
+	}
+	return s.scope(id)
+}
 
 // inDirectory reports whether dn belongs to this server's directory: it is the directory's suffix or below it.
 func (s *Server) inDirectory(dn string) bool { return config.WithinOrEqual(s.c().Suffix(), dn) }
@@ -407,6 +417,7 @@ func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session.Sessio
 	out := map[string]any{
 		"dn": sess.DN, "isAdmin": sess.IsAdmin, "name": sess.DN, "directory": dir,
 		"features": map[string]any{
+			"directories":       len(s.store.Directories()),
 			"groups":            s.groupsEnabled(),
 			"suspendByMove":     s.c().Users.SuspendedBaseDN != "",
 			"passwordMinLength": s.c().Password.MinLength,

@@ -10,6 +10,7 @@ import (
 
 	"github.com/koreesmith/dapper/backend/internal/config"
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
+	"github.com/koreesmith/dapper/backend/internal/mail"
 	"github.com/koreesmith/dapper/backend/internal/policy"
 	"github.com/koreesmith/dapper/backend/internal/resets"
 	"github.com/koreesmith/dapper/backend/internal/session"
@@ -45,6 +46,8 @@ func twoDirectories(t *testing.T) *Server {
 	cfg.Directories[0].Name = "Alpha"
 	cfg.Directories[1].Name = "Beta"
 	cfg.Directories[1].Unix.UIDMin = 50000
+	cfg.Directories[1].Password.MinLength = 14
+	cfg.Mail = config.Mail{Enabled: true, Host: "localhost", PublicURL: "https://dapper.example.org"}
 	// The flat fields are the first directory's view.
 	cfg.LDAP.BindDN, cfg.LDAP.BindPassword = cfg.Directories[0].BindDN, cfg.Directories[0].BindPassword
 	cfg.Users, cfg.Groups, cfg.Admin = cfg.Directories[0].Users, cfg.Directories[0].Groups, cfg.Directories[0].Admin
@@ -223,5 +226,85 @@ func TestLoginToAnUnknownDirectoryLooksLikeAWrongPassword(t *testing.T) {
 	w = call(t, s, "-", "POST", "/api/login", `{"username":"ann","password":"x","directory":"../b"}`)
 	if w.Code != http.StatusUnauthorized {
 		t.Fatalf("odd directory: %d %s", w.Code, w.Body)
+	}
+}
+
+func postTo(s *Server, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("X-Requested-With", "dapper")
+	req.RemoteAddr = "203.0.113.9:5555"
+	w := httptest.NewRecorder()
+	s.Handler(nil).ServeHTTP(w, req)
+	return w
+}
+
+func TestResetLinkFindsTheDirectoryOfItsAccount(t *testing.T) {
+	s := twoDirectories(t)
+	for dn, want := range map[string]int{
+		"uid=ann," + aPeople: 8,  // the default
+		"uid=bob," + bPeople: 14, // directory b's own rule
+	} {
+		tok, err := s.resets.Issue(dn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := postTo(s, "/api/password/reset/check", `{"token":"`+tok+`"}`)
+		var out struct {
+			Valid     bool
+			MinLength int
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || !out.Valid || out.MinLength != want {
+			t.Errorf("%s: want valid with minimum %d, got %d %s", dn, want, w.Code, w.Body)
+		}
+	}
+	// A link for a name that no directory holds is simply expired.
+	tok, _ := s.resets.Issue("uid=eve,ou=People,dc=nowhere,dc=com")
+	if w := postTo(s, "/api/password/reset/check", `{"token":"`+tok+`"}`); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), linkExpired) {
+		t.Errorf("a link for no directory: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestResetUsesTheAccountsOwnPasswordRulesAndKeepsTheLinkOnATypo(t *testing.T) {
+	s := twoDirectories(t)
+	tok, _ := s.resets.Issue("uid=bob," + bPeople)
+	// 10 characters is fine in directory a but too short in b.
+	w := postTo(s, "/api/password/reset", `{"token":"`+tok+`","password":"0123456789"}`)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "at least 14") {
+		t.Fatalf("b's rule should apply: %d %s", w.Code, w.Body)
+	}
+	if _, ok := s.resets.Lookup(tok); !ok {
+		t.Fatal("a refused password must not use up the link")
+	}
+}
+
+func TestForgotInAnUnknownDirectoryLooksLikeAnyOther(t *testing.T) {
+	s := twoDirectories(t)
+	var sent int
+	s.sender = func(mail.Message) error { sent++; return nil }
+	real := postTo(s, "/api/password/forgot", `{"username":"ann","directory":"a"}`)
+	none := postTo(s, "/api/password/forgot", `{"username":"ann","directory":"nope"}`)
+	if real.Code != http.StatusOK || real.Body.String() != none.Body.String() {
+		t.Fatalf("answers must not differ: %d %q vs %d %q", real.Code, real.Body, none.Code, none.Body)
+	}
+	time.Sleep(50 * time.Millisecond) // the lookup runs after the answer; the directory is unreachable
+	if sent != 0 {
+		t.Fatal("nothing should be sent")
+	}
+}
+
+func TestReminderStatusIsPerDirectory(t *testing.T) {
+	s := twoDirectories(t)
+	run := s.remind.run("a")
+	run.mu.Lock()
+	run.lastRun, run.sent = time.Now(), 3
+	run.mu.Unlock()
+	if _, ok := s.scope("a").reminderStatus()["lastRun"]; !ok {
+		t.Fatal("directory a ran a check")
+	}
+	if _, ok := s.scope("b").reminderStatus()["lastRun"]; ok {
+		t.Fatal("directory b has not, and must not show a's result")
+	}
+	if s.remind.run("a") != run || s.remind.run("b") == run {
+		t.Fatal("each directory has its own record of its last check")
 	}
 }

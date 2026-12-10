@@ -34,7 +34,7 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, "Password reset by email isn't set up. Ask an administrator to reset your password.")
 		return
 	}
-	var in struct{ Username string }
+	var in struct{ Username, Directory string }
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "Invalid request.")
 		return
@@ -44,8 +44,14 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "Enter your username or email address.")
 		return
 	}
+	// Which directory? None named means the first. A name that isn't one gets the usual answer and nothing is sent.
+	dirID := strings.TrimSpace(in.Directory)
+	if dirID == "" {
+		dirID = s.store.Get().Dir
+	}
+	_, known := s.store.View(dirID)
 	// Every request counts, found or not, so the limits can't be used to tell accounts apart.
-	ipKey, userKey := "ip:forgot:"+clientIP(r), "forgot:"+strings.ToLower(who)
+	ipKey, userKey := "ip:forgot:"+clientIP(r), "forgot:"+dirID+":"+strings.ToLower(who)
 	if s.limit.blocked(ipKey) {
 		audit(nil, "password.forgot.blocked", who, "ip", clientIP(r))
 		w.Header().Set("Retry-After", "600")
@@ -60,7 +66,11 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 		audit(nil, "password.forgot.blocked", who, "ip", ip)
 		return
 	}
-	go s.sendResetLink(who, ip)
+	if !known {
+		audit(nil, "password.forgot", who, "ip", ip, "result", "no such directory")
+		return
+	}
+	go s.scope(dirID).sendResetLink(who, ip)
 }
 
 // sendResetLink finds the account and emails the link. It runs after the response, so how long it takes says nothing.
@@ -158,12 +168,16 @@ func (s *Server) resetCheck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dn, ok := s.resets.Lookup(in.Token)
-	if !ok || s.isSuspendedDN(dn) {
+	var sc *Server
+	if ok {
+		sc = s.scopeOfDN(dn) // the link knows only the account; its directory follows from the name
+	}
+	if !ok || sc == nil || sc.isSuspendedDN(dn) {
 		s.limit.fail(ipKey)
 		fail(w, http.StatusBadRequest, linkExpired)
 		return
 	}
-	writeJSON(w, map[string]any{"valid": true, "minLength": s.c().Password.MinLength})
+	writeJSON(w, map[string]any{"valid": true, "minLength": sc.c().Password.MinLength})
 }
 
 var errSuspended = validationError(linkExpired)
@@ -184,12 +198,17 @@ func (s *Server) resetPasswordByLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dn, ok := s.resets.Lookup(in.Token)
-	if !ok || s.isSuspendedDN(dn) {
+	var sc *Server
+	if ok {
+		sc = s.scopeOfDN(dn)
+	}
+	if !ok || sc == nil || sc.isSuspendedDN(dn) {
 		s.limit.fail(ipKey)
 		audit(nil, "password.reset.refused", "-", "ip", clientIP(r))
 		fail(w, http.StatusBadRequest, linkExpired)
 		return
 	}
+	s = sc // from here on everything is in the account's own directory
 	// The password has to pass the rules before the link is used up, so a typo doesn't cost the link.
 	if err := s.checkPassword(in.Password); err != nil {
 		failLDAP(w, err)

@@ -342,3 +342,58 @@ func TestWithinOrEqual(t *testing.T) {
 		}
 	}
 }
+
+func TestSettingsFromTheEnvironmentAloneStillHaveADirectory(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DAPPER_DATA_DIR", dir)
+	t.Setenv("DAPPER_LDAP_URL", "ldaps://ldap.example.org:636")
+	t.Setenv("DAPPER_LDAP_BIND_DN", "cn=svc,dc=example,dc=org")
+	t.Setenv("DAPPER_LDAP_BIND_PASSWORD", "envpw")
+	t.Setenv("DAPPER_USERS_BASE_DN", "ou=People,dc=example,dc=org")
+	t.Setenv("DAPPER_ADMIN_GROUP_DN", "cn=admins,dc=example,dc=org")
+	s, err := Open("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !s.Configured() {
+		t.Fatal("fully set by environment")
+	}
+	list := s.Directories()
+	if len(list) != 1 || list[0].ID != DefaultDirectoryID || list[0].Suffix != "dc=example,dc=org" {
+		t.Fatalf("a configured install must have a directory to sign in to: %+v", list)
+	}
+	v, ok := s.View(DefaultDirectoryID)
+	if !ok || v.LDAP.BindPassword != "envpw" {
+		t.Fatalf("view: %v %+v", ok, v)
+	}
+	if id, ok := s.DirectoryOf("uid=x,ou=People,dc=example,dc=org"); !ok || id != DefaultDirectoryID {
+		t.Fatalf("DirectoryOf: %q %v", id, ok)
+	}
+	if _, ok := s.DirectoryOf("uid=x,dc=other,dc=org"); ok {
+		t.Fatal("a name outside every directory belongs to none")
+	}
+}
+
+func TestDirectoryOfPicksTheDirectoryHoldingTheName(t *testing.T) {
+	s, _ := openIn(t, oldFile)
+	cfg := s.Merge(s.Get().Settings)
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), dirFor("acme", "dc=acme,dc=com"))
+	if err := s.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for dn, want := range map[string]string{
+		"uid=x,ou=People,dc=acme,dc=com":    "acme",
+		"UID=x, OU=People, DC=ACME, DC=com": "acme",
+		"uid=x,ou=People,dc=example,dc=org": DefaultDirectoryID,
+		"dc=acme,dc=com":                    "acme",
+	} {
+		if id, ok := s.DirectoryOf(dn); !ok || id != want {
+			t.Errorf("DirectoryOf(%q) = %q, %v; want %q", dn, id, ok, want)
+		}
+	}
+	for _, dn := range []string{"uid=x,dc=xacme,dc=com", "dc=com", "cn=config", ""} {
+		if id, ok := s.DirectoryOf(dn); ok {
+			t.Errorf("DirectoryOf(%q) = %q; want none", dn, id)
+		}
+	}
+}

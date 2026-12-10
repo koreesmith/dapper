@@ -11,8 +11,11 @@ export type Attrs = Record<string, string[]>;
 export interface Features {
   groups: boolean; suspendByMove: boolean; passwordMinLength: number;
   unix: boolean; sshKeys: boolean; homePattern: string; defaultShell: string; email?: boolean;
+  /** How many directories this Dapper holds; the directory's name is shown in the header when more than one. */
+  directories?: number;
 }
-export interface Me { dn: string; name: string; isAdmin: boolean; features: Features }
+export interface DirectoryChoice { id: string; name: string }
+export interface Me { dn: string; name: string; isAdmin: boolean; features: Features; directory?: { id: string; name: string; suffix: string } }
 
 export interface User {
   dn: string; username: string; name: string; email: string; phones: string[] | null;
@@ -198,10 +201,11 @@ async function putPhoto(path: string, blob: Blob): Promise<void> {
 
 export const api = {
   forgotStatus: () => req<{ enabled: boolean }>("/api/password/forgot"),
-  forgotPassword: (username: string) => req<{ message: string }>("/api/password/forgot", json("POST", { username })),
+  forgotPassword: (username: string, directory?: string) => req<{ message: string }>("/api/password/forgot", json("POST", { username, directory })),
+  directories: () => req<{ directories: DirectoryChoice[] }>("/api/directories"),
   checkReset: (token: string) => req<{ valid: boolean; minLength: number }>("/api/password/reset/check", json("POST", { token })),
   resetByLink: (token: string, password: string) => req<{ status: string }>("/api/password/reset", json("POST", { token, password })),
-  login: (username: string, password: string) => req<Me>("/api/login", json("POST", { username, password })),
+  login: (username: string, password: string, directory?: string) => req<Me>("/api/login", json("POST", { username, password, directory })),
   logout: () => req<void>("/api/logout", { method: "POST" }),
   me: () => req<Me>("/api/me"),
 
