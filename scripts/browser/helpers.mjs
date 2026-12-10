@@ -13,7 +13,11 @@ export function ok(name, cond, detail) {
 /** Opens a browser and returns what a test needs; call finish() at the end for the exit code. */
 export async function start(viewport = { width: 1100, height: 900 }) {
   // CHROMIUM_PATH lets a machine with a different Playwright browser build run the tests.
-  const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {});
+  const launch = {};
+  if (process.env.CHROMIUM_PATH) launch.executablePath = process.env.CHROMIUM_PATH;
+  // CHROMIUM_ARGS (separated by |) lets a test map a name to a machine, or treat an address as secure.
+  if (process.env.CHROMIUM_ARGS) launch.args = process.env.CHROMIUM_ARGS.split("|");
+  const browser = await chromium.launch(launch);
   const ctx = await browser.newContext({ viewport });
   const page = await ctx.newPage();
   const consoleErrors = [];
@@ -48,7 +52,7 @@ export async function scanThemes(page, where) {
 export async function signIn(page, user, password) {
   await page.getByLabel("Username or email").fill(user);
   await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Sign out" }).waitFor();
 }
 

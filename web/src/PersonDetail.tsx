@@ -5,6 +5,7 @@ import { KIND_LABEL } from "./Groups";
 import { changedAttrs, FieldEditor, FormState, initialValues, Modal, Notice, SecretBox } from "./ui";
 import { go, href } from "./router";
 import { PhotoPanel } from "./Photo";
+import { PersonPasskeys } from "./Passkeys";
 import { ChangePrimaryGroup } from "./GroupIDs";
 
 export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
@@ -106,6 +107,8 @@ export function PersonDetail({ dn, me }: { dn: string; me: Me }) {
           <button type="button" onClick={() => setDialog("primary")}>Change primary group…</button>
         </div>
       )}
+
+      <PersonPasskeys dn={p.dn} name={p.name} />
 
       {me.features.groups && (
         <div className="panel">

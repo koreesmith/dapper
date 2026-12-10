@@ -26,6 +26,8 @@ const LABELS: Record<string, string> = {
   "serviceaccount.create": "Created a service account", "serviceaccount.password": "Changed a service account's password", "serviceaccount.delete": "Deleted a service account",
   "backup.request": "Asked for a backup", "backup.download": "Downloaded a backup", "setup.bundled": "Set up a directory server",
   "settings.ca.update": "Changed the server certificate",
+  "login.passkey.clone": "A passkey was refused (it may have been copied)", "passkey.added": "Added a passkey", "passkey.removed": "Removed a passkey",
+  "passkey.removed-all": "Removed all of someone's passkeys", "mail.templates": "Changed email wording", "mail.templates.test": "Sent a test of email wording",
 };
 const CATEGORIES = [
   ["", "Everything"], ["login", "Sign-ins"], ["user", "People"], ["group", "Groups"], ["password", "Passwords"],

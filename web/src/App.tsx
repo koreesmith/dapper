@@ -1,6 +1,7 @@
 import { DirectoriesAdmin } from "./DirectoriesAdmin";
-import { useEffect, useState } from "react";
-import { api, Me, setSessionEndedHandler } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, ApiError, Me, setSessionEndedHandler } from "./api";
+import { deviceProblem, getPasskey, whyNotHere } from "./webauthn";
 import { ThemePicker } from "./ThemePicker";
 import { UserList } from "./UserList";
 import { PersonDetail } from "./PersonDetail";
@@ -57,6 +58,56 @@ function VersionNote() {
   return v ? <footer className="version">Dapper {v}</footer> : null;
 }
 
+/**
+ * Signing in with a passkey. The server says whether passkeys are set up; this browser and address may still not be
+ * able to use them, which the page says in plain words. Where the browser can offer passkeys in the username box
+ * (autofill), that is started too.
+ */
+function usePasskeySignIn(directory: string, typed: boolean, onSignedIn: (m: Me) => void) {
+  const [status, setStatus] = useState<{ available: boolean; reason: string; origin: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [again, setAgain] = useState(0);
+  const ctl = useRef<AbortController | null>(null);
+  useEffect(() => { api.passkeyStatus().then(setStatus).catch(() => {}); }, []);
+  const problem = status?.available ? whyNotHere(status.origin) : "";
+  const usable = !!status?.available && !problem;
+
+  const finish = async (cred: unknown) => { onSignedIn(await api.passkeyLoginFinish(cred)); };
+
+  // Autofill: the browser offers the passkeys it has in the username box, and a choice signs in.
+  useEffect(() => {
+    if (!usable || typed || !window.PublicKeyCredential?.isConditionalMediationAvailable) return;
+    const c = new AbortController();
+    ctl.current = c;
+    (async () => {
+      try {
+        if (!(await PublicKeyCredential.isConditionalMediationAvailable())) return;
+        const options = await api.passkeyLoginBegin(directory || undefined);
+        if (c.signal.aborted) return;
+        await finish(await getPasskey(options, "conditional", c.signal));
+      } catch (x) {
+        if (!c.signal.aborted && (x as Error).name !== "NotAllowedError") setErr((x as Error).message);
+      }
+    })();
+    return () => c.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [usable, typed, directory, again]);
+
+  const signIn = async () => {
+    ctl.current?.abort();
+    setBusy(true); setErr("");
+    try {
+      const options = await api.passkeyLoginBegin(directory || undefined);
+      await finish(await getPasskey(options));
+    } catch (x) {
+      setErr(x instanceof ApiError ? x.message : deviceProblem(x, false));
+      setAgain((n) => n + 1);
+    } finally { setBusy(false); }
+  };
+  return { show: !!status?.available, usable, problem, busy, err, signIn };
+}
+
 function Login({ onSignedIn, ended }: { onSignedIn: (m: Me) => void; ended?: boolean }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -64,6 +115,7 @@ function Login({ onSignedIn, ended }: { onSignedIn: (m: Me) => void; ended?: boo
   const [busy, setBusy] = useState(false);
   const [canReset, setCanReset] = useState(false);
   const dirs = useDirectories();
+  const pk = usePasskeySignIn(dirs.id, dirs.typed, onSignedIn);
   useEffect(() => { api.forgotStatus().then((r) => setCanReset(r.enabled)).catch(() => {}); }, []);
 
   return (
@@ -80,13 +132,19 @@ function Login({ onSignedIn, ended }: { onSignedIn: (m: Me) => void; ended?: boo
         {ended && <p className="notice" role="status">Your session has ended. Please sign in again.</p>}
         <DirectoryField {...dirs} />
         <label>Username or email
-          <input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
+          <input autoFocus autoComplete="username webauthn" value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
         <label>Password
           <input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         </label>
-        {err && <p className="error" role="alert">{err}</p>}
+        {(err || pk.err) && <p className="error" role="alert">{err || pk.err}</p>}
         <button disabled={busy || !username || !password}>{busy ? "Signing in…" : "Sign in"}</button>
+        {pk.show && (
+          <div className="passkey-signin">
+            <button type="button" disabled={!pk.usable || pk.busy} onClick={pk.signIn}>{pk.busy ? "Waiting for your device…" : "Sign in with a passkey"}</button>
+            {pk.problem && <p className="sub">{pk.problem} You can still sign in with your password.</p>}
+          </div>
+        )}
         {canReset && <a href="#/forgot" onClick={() => go("/forgot")}>Forgot your password?</a>}
       </form>
       <VersionNote />

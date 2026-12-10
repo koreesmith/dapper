@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, Me, PasswordPolicy, Profile } from "./api";
 import { PhotoPanel } from "./Photo";
+import { PasskeysCard } from "./Passkeys";
 import { changedAttrs, FieldEditor, FormState, initialValues, Notice, StrengthMeter } from "./ui";
 
 export function MyAccount({ me }: { me: Me }) {
@@ -55,6 +56,7 @@ export function MyAccount({ me }: { me: Me }) {
       )}
 
       <PasswordCard fallbackMin={me.features.passwordMinLength} />
+      <PasskeysCard />
     </div>
   );
 }

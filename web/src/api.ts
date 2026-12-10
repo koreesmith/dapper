@@ -240,7 +240,19 @@ export interface EmailWording {
 }
 const withDir = (path: string, directory: string) => (directory ? `${path}?directory=${encodeURIComponent(directory)}` : path);
 
+export interface PasskeyInfo { id: string; name: string; created: string; lastUsed?: string }
+export interface PasskeyState { available: boolean; reason: string; max: number; origin: string; passkeys: PasskeyInfo[] }
+
 export const api = {
+  passkeyStatus: () => req<{ available: boolean; reason: string; origin: string }>("/api/passkeys/status"),
+  passkeyLoginBegin: (directory?: string) => req<Record<string, unknown>>("/api/passkeys/login/begin", json("POST", { directory })),
+  passkeyLoginFinish: (cred: unknown) => req<Me>("/api/passkeys/login/finish", json("POST", cred)),
+  myPasskeys: () => req<PasskeyState>("/api/me/passkeys"),
+  beginPasskey: (password: string, name: string) => req<Record<string, unknown>>("/api/me/passkeys/begin", json("POST", { password, name })),
+  finishPasskey: (cred: unknown) => req<{ passkeys: PasskeyInfo[] }>("/api/me/passkeys/finish", json("POST", cred)),
+  removePasskey: (id: string) => req<{ passkeys: PasskeyInfo[] }>(`/api/me/passkeys?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
+  userPasskeys: (dn: string) => req<{ count: number }>(`/api/admin/user/passkeys?${q(dn)}`),
+  removeUserPasskeys: (dn: string) => req<{ removed: number }>(`/api/admin/user/passkeys?${q(dn)}`, { method: "DELETE" }),
   emailWording: (directory: string) => req<EmailWording>(withDir("/api/admin/mail/templates", directory)),
   saveEmailWording: (directory: string, fromName: string, templates: Record<string, { subject: string; body: string }>) =>
     req<{ ok: boolean }>(withDir("/api/admin/mail/templates", directory), json("PUT", { fromName, templates })),
