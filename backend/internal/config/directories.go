@@ -1,0 +1,218 @@
+package config
+
+import (
+	"os"
+	"strings"
+)
+
+// Directory is one directory (naming context, such as dc=example,dc=com) that Dapper manages on a
+// Dapper-run server. Everything that differs between directories lives here; the connection to the
+// server, the certificate, mail and sessions are shared by all of them.
+//
+// The flat fields of Config (LDAP bind account, Users, Groups, Admin, Password, Unix) are the view of
+// one directory, named by Config.Dir. Code that is not yet directory-aware keeps using them and gets
+// the first directory.
+type Directory struct {
+	ID     string `yaml:"id"`
+	Name   string `yaml:"name"`
+	Suffix string `yaml:"suffix"`
+
+	BindDN       string `yaml:"bindDN"`       // this directory's service account
+	BindPassword string `yaml:"bindPassword"` // never sent to the browser
+
+	Users    Users    `yaml:"users"`
+	Groups   Groups   `yaml:"groups"`
+	Admin    Admin    `yaml:"admin"`
+	Password Password `yaml:"password"`
+	Unix     Unix     `yaml:"unix"`
+}
+
+// DirectoryInfo is what may be shown to anyone choosing a directory.
+type DirectoryInfo struct {
+	ID     string `json:"id"`
+	Name   string `json:"name"`
+	Suffix string `json:"suffix"`
+}
+
+// DefaultDirectoryID names the directory made from a pre-3.0 settings file.
+const DefaultDirectoryID = "default"
+
+// SuffixOf returns the trailing dc= components of a DN, for example "dc=example,dc=com" for
+// "ou=People,dc=example,dc=com". It is empty if the DN has none.
+func SuffixOf(dn string) string {
+	parts := strings.Split(dn, ",")
+	i := len(parts)
+	for i > 0 && strings.HasPrefix(strings.ToLower(strings.TrimSpace(parts[i-1])), "dc=") {
+		i--
+	}
+	if i == len(parts) {
+		return ""
+	}
+	out := make([]string, 0, len(parts)-i)
+	for _, p := range parts[i:] {
+		out = append(out, strings.TrimSpace(p))
+	}
+	return strings.Join(out, ",")
+}
+
+// directoryOf returns the directory the flat fields currently describe.
+func (c *Settings) directoryOf() Directory {
+	return Directory{
+		BindDN: c.LDAP.BindDN, BindPassword: c.LDAP.BindPassword,
+		Users: c.Users, Groups: c.Groups, Admin: c.Admin, Password: c.Password, Unix: c.Unix,
+	}
+}
+
+// applyDirectory makes the flat fields the view of d.
+func (c *Settings) applyDirectory(d Directory) {
+	c.Dir = d.ID
+	c.LDAP.BindDN, c.LDAP.BindPassword = d.BindDN, d.BindPassword
+	c.Users, c.Groups, c.Admin, c.Password, c.Unix = d.Users, d.Groups, d.Admin, d.Password, d.Unix
+}
+
+// syncDirectory writes the flat fields back into the directory list (adding the directory if the list
+// is empty, as it is on a new install) and returns the list.
+func (c *Settings) syncDirectory() []Directory {
+	id := c.Dir
+	if id == "" {
+		if len(c.Directories) > 0 {
+			id = c.Directories[0].ID
+		} else {
+			id = DefaultDirectoryID
+		}
+	}
+	d := c.directoryOf()
+	d.ID = id
+	list := append([]Directory(nil), c.Directories...)
+	for i := range list {
+		if list[i].ID == id {
+			d.Name, d.Suffix = list[i].Name, list[i].Suffix
+			if d.Suffix == "" {
+				d.Suffix = SuffixOf(d.Users.BaseDN)
+			}
+			if d.Name == "" {
+				d.Name = d.Suffix
+			}
+			list[i] = d
+			return list
+		}
+	}
+	d.Suffix = SuffixOf(d.Users.BaseDN)
+	d.Name = d.Suffix
+	return append(list, d)
+}
+
+// stored is the shape of settings.yaml. The pre-3.0 shape (one directory, written flat) is still read.
+type stored struct {
+	PreviousLDAP *LDAP       `yaml:"previousLDAP,omitempty"`
+	LDAP         storedLDAP  `yaml:"ldap"`
+	Directories  []Directory `yaml:"directories,omitempty"`
+	Session      Session     `yaml:"session"`
+	Mail         Mail        `yaml:"mail"`
+
+	// Read from pre-3.0 files only; never written.
+	Users    *Users    `yaml:"users,omitempty"`
+	Groups   *Groups   `yaml:"groups,omitempty"`
+	Admin    *Admin    `yaml:"admin,omitempty"`
+	Password *Password `yaml:"password,omitempty"`
+	Unix     *Unix     `yaml:"unix,omitempty"`
+}
+
+// storedLDAP is the server-wide connection. The account fields are only read, from pre-3.0 files.
+type storedLDAP struct {
+	URL          string `yaml:"url"`
+	StartTLS     bool   `yaml:"startTLS"`
+	SkipVerify   bool   `yaml:"skipVerify"`
+	PublicHost   string `yaml:"publicHost"`
+	CAFile       string `yaml:"caFile"`
+	BindDN       string `yaml:"bindDN,omitempty"`
+	BindPassword string `yaml:"bindPassword,omitempty"`
+}
+
+func (s *stored) legacy() bool {
+	return len(s.Directories) == 0 && (s.LDAP.BindDN != "" || (s.Users != nil && s.Users.BaseDN != ""))
+}
+
+// settings turns a file into Settings, lifting a pre-3.0 file into a one-directory list.
+// lifted reports whether it was one.
+func (s *stored) settings() (st Settings, lifted bool) {
+	st.PreviousLDAP = s.PreviousLDAP
+	st.LDAP = LDAP{URL: s.LDAP.URL, StartTLS: s.LDAP.StartTLS, SkipVerify: s.LDAP.SkipVerify,
+		PublicHost: s.LDAP.PublicHost, CAFile: s.LDAP.CAFile}
+	st.Session, st.Mail = s.Session, s.Mail
+	st.Directories = s.Directories
+	if s.legacy() {
+		d := Directory{ID: DefaultDirectoryID, BindDN: s.LDAP.BindDN, BindPassword: s.LDAP.BindPassword}
+		if s.Users != nil {
+			d.Users = *s.Users
+		}
+		if s.Groups != nil {
+			d.Groups = *s.Groups
+		}
+		if s.Admin != nil {
+			d.Admin = *s.Admin
+		}
+		if s.Password != nil {
+			d.Password = *s.Password
+		}
+		if s.Unix != nil {
+			d.Unix = *s.Unix
+		}
+		d.Suffix = SuffixOf(d.Users.BaseDN)
+		d.Name = d.Suffix
+		st.Directories = []Directory{d}
+		lifted = true
+	}
+	if len(st.Directories) > 0 {
+		st.applyDirectory(st.Directories[0])
+	}
+	return st, lifted
+}
+
+// forFile builds what is written to settings.yaml from cfg.
+func forFile(cfg *Config) stored {
+	l := cfg.LDAP
+	return stored{
+		PreviousLDAP: cfg.PreviousLDAP,
+		LDAP:         storedLDAP{URL: l.URL, StartTLS: l.StartTLS, SkipVerify: l.SkipVerify, PublicHost: l.PublicHost, CAFile: l.CAFile},
+		Directories:  cfg.Directories,
+		Session:      cfg.Session,
+		Mail:         cfg.Mail,
+	}
+}
+
+// keepOldFile copies a pre-3.0 settings file aside, once, before it is first rewritten in the new shape.
+func keepOldFile(path string) {
+	backup := path + ".2x"
+	if _, err := os.Stat(backup); err == nil {
+		return
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		_ = os.WriteFile(backup, b, 0o600)
+	}
+}
+
+// Directories lists the directories people can sign in to, without any account details.
+func (s *Store) Directories() []DirectoryInfo {
+	cfg := s.Get()
+	out := make([]DirectoryInfo, 0, len(cfg.Directories))
+	for _, d := range cfg.Directories {
+		out = append(out, DirectoryInfo{ID: d.ID, Name: d.Name, Suffix: d.Suffix})
+	}
+	return out
+}
+
+// View returns the configuration as seen by one directory: the shared settings plus that directory's
+// own. The boolean is false if there is no such directory.
+func (s *Store) View(id string) (*Config, bool) {
+	base := s.Get()
+	for _, d := range base.Directories {
+		if d.ID == id {
+			v := *base
+			v.applyDirectory(d)
+			v.WithDefaults() // a directory that left a setting blank gets the same defaults as the first
+			return &v, true
+		}
+	}
+	return nil, false
+}

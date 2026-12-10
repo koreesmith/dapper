@@ -27,6 +27,11 @@ type Settings struct {
 	// It is kept so the switch can be undone, until the migration is finished.
 	PreviousLDAP *LDAP `yaml:"previousLDAP,omitempty"`
 
+	// Directories are the directories Dapper manages; Dir names the one the flat fields below describe.
+	// Both are stored in settings.yaml's own shape (see directories.go), not through these tags.
+	Directories []Directory `yaml:"-"`
+	Dir         string      `yaml:"-"`
+
 	LDAP     LDAP     `yaml:"ldap"`
 	Users    Users    `yaml:"users"`
 	Groups   Groups   `yaml:"groups"`
@@ -269,14 +274,24 @@ func Open(yamlPath string) (*Store, error) {
 	}
 	s := &Store{locked: map[string]bool{}, path: filepath.Join(c.DataDir, "settings.yaml")}
 	if b, err := os.ReadFile(s.path); err == nil {
-		if err := yaml.Unmarshal(b, &c.Settings); err != nil {
+		var f stored
+		if err := yaml.Unmarshal(b, &f); err != nil {
 			return nil, fmt.Errorf("parse %s: %w", s.path, err)
+		}
+		st, lifted := f.settings()
+		c.Settings = st
+		if lifted {
+			keepOldFile(s.path)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	s.applyEnv(c)
 	c.WithDefaults()
+	// Environment settings describe the first directory; keep the list in step with what is in force.
+	if len(c.Directories) > 0 {
+		c.Directories = c.syncDirectory()
+	}
 	s.cfg = c
 	return s, nil
 }
@@ -338,10 +353,23 @@ func (s *Store) Locked() map[string]bool {
 // Merge returns a candidate config: the current process options with the given
 // settings applied, except for settings locked by the environment, which keep
 // their current values. A blank service-account password keeps the saved one.
-func (s *Store) Merge(in Settings) *Config {
-	cur := s.Get()
+func (s *Store) Merge(in Settings) *Config { return s.mergeInto(s.Get(), in) }
+
+// MergeFor is Merge for one directory's view of the settings. Settings locked by the environment
+// describe the first directory only.
+func (s *Store) MergeFor(id string, in Settings) (*Config, bool) {
+	cur, ok := s.View(id)
+	if !ok {
+		return nil, false
+	}
+	return s.mergeInto(cur, in), true
+}
+
+func (s *Store) mergeInto(cur *Config, in Settings) *Config {
 	next := *cur
 	next.Settings = in
+	next.Directories, next.Dir = cur.Directories, cur.Dir
+	first := len(cur.Directories) == 0 || cur.Dir == cur.Directories[0].ID
 	// A blank password means "keep the saved one", but only for the same server and account. If the
 	// address, encryption or account name changed, the saved password must not follow them: it would be
 	// sent to whatever server was typed in.
@@ -353,7 +381,7 @@ func (s *Store) Merge(in Settings) *Config {
 	s.mu.RLock()
 	lk := s.locked
 	keep := func(key string, apply func()) {
-		if lk[key] {
+		if lk[key] && first {
 			apply()
 		}
 	}
@@ -380,8 +408,15 @@ func (s *Store) Save(cfg *Config) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
+	// The flat fields describe one directory; write them back into the list, then keep the live
+	// configuration as the view of the first directory.
+	c := *cfg
+	c.Directories = c.syncDirectory()
+	if c.Dir == "" {
+		c.Dir = c.Directories[0].ID
+	}
 	if s.path != "" {
-		b, err := yaml.Marshal(cfg.Settings)
+		b, err := yaml.Marshal(forFile(&c))
 		if err != nil {
 			return err
 		}
@@ -389,7 +424,7 @@ func (s *Store) Save(cfg *Config) error {
 			return fmt.Errorf("can't create the data directory: %w", err)
 		}
 		tmp := s.path + ".tmp"
-		// The file holds the service account password: owner-only.
+		// The file holds the service account passwords: owner-only.
 		if err := os.WriteFile(tmp, b, 0o600); err != nil {
 			return fmt.Errorf("can't write settings (is the data directory writable?): %w", err)
 		}
@@ -397,8 +432,11 @@ func (s *Store) Save(cfg *Config) error {
 			return err
 		}
 	}
+	if c.Dir != c.Directories[0].ID {
+		c.applyDirectory(c.Directories[0])
+	}
 	s.mu.Lock()
-	s.cfg = cfg
+	s.cfg = &c
 	s.mu.Unlock()
 	return nil
 }
