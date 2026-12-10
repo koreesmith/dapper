@@ -114,6 +114,11 @@ export interface BundledResult {
   managerDN: string; managerPassword: string; certificate: string;
 }
 
+export interface DirectoryRow { id: string; name: string; suffix: string; current: boolean }
+export interface DirectoriesState { enabled: boolean; unlocked: boolean; directories: DirectoryRow[] }
+export interface NewDirectoryResult { ok: boolean; id: string; name: string; suffix: string; host: string; managerDN: string; managerPassword: string }
+export interface RemovePreview { id: string; name: string; suffix: string; people?: number; groups?: number; entries?: number; countError?: string; lastBackup?: string }
+
 export interface CertView { subject: string; issuer: string; notBefore: string; notAfter: string; daysLeft: number; expired: boolean; names: string[]; selfSigned: boolean }
 export interface CAState { set: boolean; error?: string; cert?: CertView; pem?: string }
 export interface ConnectInfo { dapperRun: boolean; migrating?: boolean; host?: string; suffix?: string; ldapPort?: string; ldapsPort?: string; certificate?: string; cert?: CertView }
@@ -309,6 +314,11 @@ export const api = {
   migRollback: () => req<{ ok: boolean; url: string }>("/api/admin/migration/rollback", json("POST", { confirmed: true })),
   migFinish: () => req<{ ok: boolean }>("/api/admin/migration/finish", json("POST", { confirmed: true })),
   backups: () => req<BackupsState>("/api/admin/backups"),
+  adminDirectories: () => req<DirectoriesState>("/api/admin/directories"),
+  directoryPreview: (b: BundledRequest) => req<{ id: string; suffix: string; plan: string[] }>("/api/admin/directories/preview", json("POST", b)),
+  directoryCreate: (b: BundledRequest) => req<NewDirectoryResult>("/api/admin/directories", json("POST", { ...b, confirmed: true })),
+  directoryRemovePreview: (id: string) => req<RemovePreview>(`/api/admin/directories/remove?id=${encodeURIComponent(id)}`),
+  directoryRemove: (id: string, confirm: string) => req<{ ok: boolean; note?: string }>("/api/admin/directories", json("DELETE", { id, confirm })),
   backupNow: () => req<{ requested: boolean }>("/api/admin/backups", { method: "POST" }),
   backupUrl: (name: string) => `/api/admin/backups/download?name=${encodeURIComponent(name)}`,
   connectInfo: () => req<ConnectInfo>("/api/admin/connect"),

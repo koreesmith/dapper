@@ -197,6 +197,26 @@ func (setupIncomplete) Error() string {
 // administrator), re-checks everything, and only then saves the settings and ends setup. The caller has
 // already validated cfg and had the person approve the changes.
 func (s *Server) finishSetup(cfg *config.Config, createContainers bool, admin setupAdmin) ([]check, error) {
+	checks, err := s.prepareDirectory(cfg, createContainers, admin)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.store.Save(cfg); err != nil {
+		return nil, setupSaveError{err}
+	}
+	s.sessions.SetTimeouts(cfg.Session.IdleTimeout, cfg.Session.MaxAge)
+	s.setupMu.Lock()
+	s.setupToken = ""
+	s.setupMu.Unlock()
+	audit(nil, "setup.complete", cfg.LDAP.URL)
+	log.Printf("setup complete: now managed through the web UI")
+	return checks, nil
+}
+
+// prepareDirectory creates what is missing in a directory (containers, administrators group, first
+// administrator) and re-checks everything, without saving anything. It is the part of setup that adding
+// a further directory shares.
+func (s *Server) prepareDirectory(cfg *config.Config, createContainers bool, admin setupAdmin) ([]check, error) {
 	c, err := dialSvc(cfg)
 	if err != nil {
 		return nil, errSetupConnect
@@ -226,15 +246,6 @@ func (s *Server) finishSetup(cfg *config.Config, createContainers bool, admin se
 	if !allOK(checks) {
 		return nil, setupIncomplete{checks}
 	}
-	if err := s.store.Save(cfg); err != nil {
-		return nil, setupSaveError{err}
-	}
-	s.sessions.SetTimeouts(cfg.Session.IdleTimeout, cfg.Session.MaxAge)
-	s.setupMu.Lock()
-	s.setupToken = ""
-	s.setupMu.Unlock()
-	audit(nil, "setup.complete", cfg.LDAP.URL)
-	log.Printf("setup complete: now managed through the web UI")
 	return checks, nil
 }
 

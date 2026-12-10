@@ -57,4 +57,5 @@ if [ ! -f "$CONF/cn=config.ldif" ]; then
 fi
 
 /usr/local/bin/backup-loop.sh &
+/usr/local/bin/db-loop.sh &
 exec slapd -h "ldap:/// ldaps:/// ldapi://%2Frun%2Fslapd%2Fldapi" -F "$CONF" -d "${LDAP_LOG_LEVEL:-stats}"

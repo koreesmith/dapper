@@ -175,3 +175,17 @@ func (s *Store) RevokeFor(dn, keep string) int {
 	}
 	return n
 }
+
+// RevokeDirectory ends every session in one directory (it has been removed). Returns how many were ended.
+func (s *Store) RevokeDirectory(dir string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	n := 0
+	for _, sess := range s.sessions {
+		if sess.Dir == dir {
+			s.drop(sess)
+			n++
+		}
+	}
+	return n
+}

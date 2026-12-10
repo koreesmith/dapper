@@ -1,3 +1,4 @@
+import { DirectoriesAdmin } from "./DirectoriesAdmin";
 import { useEffect, useState } from "react";
 import { api, Me, setSessionEndedHandler } from "./api";
 import { ThemePicker } from "./ThemePicker";
@@ -101,7 +102,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const sec = section(path);
 
   // Send people to a sensible home, and keep non-admins out of admin screens.
-  const adminOnly = ["people", "person", "units", "groups", "group", "settings", "server", "activity", "advanced", "migrate", "service-accounts", "email"];
+  const adminOnly = ["people", "person", "units", "groups", "group", "settings", "server", "activity", "advanced", "migrate", "service-accounts", "email", "directories"];
   useEffect(() => {
     if (path === "/" || path === "") go(me.isAdmin ? "/people" : "/me");
     else if (!me.isAdmin && adminOnly.includes(sec)) go("/me");
@@ -109,8 +110,9 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 
   // The Migrate tab is for a directory Dapper doesn't run yet, or a migration that hasn't been finished.
   const [canMigrate, setCanMigrate] = useState(false);
+  const [dapperRun, setDapperRun] = useState(false);
   useEffect(() => {
-    if (me.isAdmin) api.connectInfo().then((c) => setCanMigrate(!c.dapperRun || !!c.migrating)).catch(() => setCanMigrate(false));
+    if (me.isAdmin) api.connectInfo().then((c) => { setCanMigrate(!c.dapperRun || !!c.migrating); setDapperRun(!!c.dapperRun); }).catch(() => setCanMigrate(false));
   }, [me.isAdmin]);
 
   const tab = (to: string, label: string, match: string[]) => (
@@ -133,6 +135,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   else if (sec === "migrate") view = <Migrate />;
   else if (sec === "service-accounts") view = <ServiceAccounts />;
   else if (sec === "email") view = <Email />;
+  else if (sec === "directories") view = <DirectoriesAdmin />;
   else view = <MyAccount me={me} />;
 
   return (
@@ -146,6 +149,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           {me.isAdmin && tab("/settings", "Settings", ["settings"])}
           {me.isAdmin && tab("/server", "Server", ["server"])}
           {me.isAdmin && tab("/service-accounts", "Service accounts", ["service-accounts"])}
+          {me.isAdmin && (dapperRun || (me.features.directories ?? 1) > 1) && tab("/directories", "Directories", ["directories"])}
           {me.isAdmin && tab("/email", "Email", ["email"])}
           {me.isAdmin && tab("/activity", "Activity", ["activity"])}
           {me.isAdmin && canMigrate && tab("/migrate", "Migrate", ["migrate"])}

@@ -23,3 +23,16 @@ func TestRevokeFor(t *testing.T) {
 		t.Errorf("ending all of one account's sessions: %d", n)
 	}
 }
+
+func TestRevokeDirectoryEndsOnlyThatDirectorysSessions(t *testing.T) {
+	st := NewStore(time.Hour, time.Hour)
+	a := st.Create("uid=a", false, "one", &ldapclient.Client{})
+	b := st.Create("uid=b", false, "two", &ldapclient.Client{})
+	c := st.Create("uid=c", false, "two", &ldapclient.Client{})
+	if n := st.RevokeDirectory("two"); n != 2 {
+		t.Fatalf("ended %d, want 2", n)
+	}
+	if st.Get(a.ID) == nil || st.Get(b.ID) != nil || st.Get(c.ID) != nil {
+		t.Fatal("only the sessions in directory two should have ended")
+	}
+}

@@ -318,3 +318,29 @@ func (c *Config) ensureDirectory() {
 		c.Dir = c.Directories[0].ID
 	}
 }
+
+// Remove takes a directory out of the settings. The last directory can't be removed. Nothing in the
+// directory server itself is touched.
+func (s *Store) Remove(id string) error {
+	cur := s.Get()
+	var keep []Directory
+	found := false
+	for _, d := range cur.Directories {
+		if d.ID == id {
+			found = true
+			continue
+		}
+		keep = append(keep, d)
+	}
+	switch {
+	case !found:
+		return fmt.Errorf("there is no directory called %q", id)
+	case len(keep) == 0:
+		return errors.New("the last directory can't be removed")
+	}
+	c := *cur
+	c.Directories = keep
+	c.applyDirectory(keep[0]) // the live view is always the first directory
+	c.WithDefaults()
+	return s.saveList(&c)
+}

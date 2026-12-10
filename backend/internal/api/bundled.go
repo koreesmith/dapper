@@ -192,12 +192,15 @@ func hashArgon2(pw string) string {
 		"$" + enc.EncodeToString(salt) + "$" + enc.EncodeToString(key)
 }
 
+// firstDataDir is where the first database keeps its files; every later database gets a folder of its own below it.
+const firstDataDir = "/var/lib/ldap"
+
 var dbIndexRE = regexp.MustCompile(`^olcDatabase=\{(-?\d+)\}`)
 
 // createDatabase adds the directory's database through cn=config (or, when a database for this suffix is
 // already there from an earlier attempt, only sets a new directory manager password). It returns the
 // database's configuration DN.
-func createDatabase(cc *ldapclient.Client, suffix, rootDN, rootPW string) (string, error) {
+func createDatabase(cc *ldapclient.Client, suffix, rootDN, rootPW, dataDir string) (string, error) {
 	dbs, err := cc.SearchAttrs("cn=config", "(objectClass=olcDatabaseConfig)", []string{"olcSuffix"}, 0)
 	if err != nil {
 		return "", err
@@ -219,7 +222,7 @@ func createDatabase(cc *ldapclient.Client, suffix, rootDN, rootPW string) (strin
 	return dn, cc.Add(ldapclient.Entry{DN: dn, Attrs: map[string][]string{
 		"objectClass":    {"olcDatabaseConfig", "olcMdbConfig"},
 		"olcDatabase":    {fmt.Sprintf("{%d}mdb", next)},
-		"olcDbDirectory": {"/var/lib/ldap"},
+		"olcDbDirectory": {dataDir},
 		"olcSuffix":      {suffix},
 		"olcRootDN":      {rootDN},
 		"olcRootPW":      {hashArgon2(rootPW)},
@@ -290,7 +293,7 @@ func (s *Server) setupBundledApply(w http.ResponseWriter, r *http.Request) {
 
 	managerPW := generatePassword(24)
 	st.LDAP.BindPassword = managerPW
-	dbDN, err := createDatabase(cc, suffix, st.LDAP.BindDN, managerPW)
+	dbDN, err := createDatabase(cc, suffix, st.LDAP.BindDN, managerPW, firstDataDir)
 	if err != nil {
 		code, msg := friendlyOverlayError(err, "the directory")
 		fail(w, code, "Couldn't create the directory on the new server. "+msg)

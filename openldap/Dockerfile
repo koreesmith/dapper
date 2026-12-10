@@ -24,7 +24,7 @@ RUN apt-get update \
 
 COPY schema/ /usr/share/dapper-ldap/schema/
 COPY config.ldif.template /usr/share/dapper-ldap/config.ldif.template
-COPY entrypoint.sh healthcheck.sh backup.sh backup-loop.sh restore.sh /usr/local/bin/
+COPY entrypoint.sh healthcheck.sh backup.sh backup-loop.sh db-loop.sh restore.sh /usr/local/bin/
 RUN chmod 0755 /usr/local/bin/*.sh
 ENV DAPPER_LDAP_VERSION=${VERSION}
 

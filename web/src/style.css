@@ -46,10 +46,10 @@ label.inline { flex-direction: row; align-items: center; }
 .corner { position: fixed; top: 12px; right: 12px; }
 
 .shell { display: flex; flex-direction: column; height: 100vh; }
-header { display: flex; gap: 12px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+header { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
 header strong { color: var(--primary); }
 .spacer { flex: 1; }
-nav { display: flex; gap: 4px; }
+nav { display: flex; flex-wrap: wrap; gap: 4px; }
 .tab { padding: 6px 12px; border-radius: 4px; text-decoration: none; color: var(--text); }
 .tab:hover { background: var(--selected); }
 .tab.on { font-weight: 600; background: var(--selected); color: var(--primary); }
