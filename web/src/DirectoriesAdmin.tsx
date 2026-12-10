@@ -2,12 +2,14 @@ import { useCallback, useEffect, useState } from "react";
 import { api, DirectoriesState, NewDirectoryResult, RemovePreview, SetupAdmin } from "./api";
 import { blankSettings } from "./SettingsParts";
 import { Notice, SecretBox } from "./ui";
+import { ImportDirectory } from "./ImportDirectory";
 
 /** Add a directory to, or remove one from, a directory server that Dapper runs. */
 export function DirectoriesAdmin() {
   const [st, setSt] = useState<DirectoriesState | null>(null);
   const [err, setErr] = useState("");
   const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [created, setCreated] = useState<NewDirectoryResult | null>(null);
   const [removing, setRemoving] = useState<RemovePreview | null>(null);
   const [done, setDone] = useState("");
@@ -42,7 +44,13 @@ export function DirectoriesAdmin() {
       </table>
       {!st.enabled && <Notice kind="warn">Adding and removing directories works only on a directory server that Dapper runs. This one is managed from outside Dapper.</Notice>}
       {st.enabled && !st.unlocked && <Notice kind="warn">These changes alter the server's configuration. Unlock the server settings on the Server page first.</Notice>}
-      {st.enabled && !adding && <div className="formactions"><button className="primary" onClick={() => { setAdding(true); setDone(""); }}>Add a directory…</button></div>}
+      {st.enabled && !adding && !importing && (
+        <div className="formactions">
+          <button className="primary" onClick={() => { setAdding(true); setDone(""); }}>Add a directory…</button>
+          <button onClick={() => { setImporting(true); setDone(""); }}>Import from another server…</button>
+        </div>
+      )}
+      {importing && <ImportDirectory onCancel={() => setImporting(false)} onFinished={() => { setImporting(false); load(); }} />}
       {adding && <AddForm onCancel={() => setAdding(false)} onCreated={(r) => { setAdding(false); setCreated(r); load(); }} />}
       {removing && <RemoveForm p={removing} onCancel={() => setRemoving(null)} onDone={(t) => { setRemoving(null); setDone(t); load(); }} />}
     </div>

@@ -249,9 +249,17 @@ type unixDetection struct {
 
 // detectUnix looks at existing Unix accounts to suggest matching defaults.
 func detectUnix(c *ldapclient.Client, base string) unixDetection {
-	var d unixDetection
 	es, err := c.SearchAttrs(base, "(objectClass=posixAccount)", []string{"uid", "uidNumber", "homeDirectory", "loginShell"}, 5000)
-	if err != nil || len(es) == 0 {
+	if err != nil {
+		return unixDetection{}
+	}
+	return unixFrom(es)
+}
+
+// unixFrom summarises Unix accounts (uid, uidNumber, homeDirectory and loginShell are read from each entry).
+func unixFrom(es []ldapclient.Entry) unixDetection {
+	var d unixDetection
+	if len(es) == 0 {
 		return d
 	}
 	d.Detected, d.Accounts = true, len(es)

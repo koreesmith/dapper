@@ -238,10 +238,16 @@ func createDatabase(cc *ldapclient.Client, suffix, rootDN, rootPW, dataDir strin
 
 // enableOverlays switches on the chosen overlays using the same plans the Server page uses.
 func enableOverlays(cc *ldapclient.Client, dbDN, suffix string, f bundledFeatures) error {
+	ctx := overlays.Context{Suffix: suffix, UsersBase: "ou=people," + suffix, GroupsBase: "ou=groups," + suffix, GroupClass: "groupOfNames", MemberAttr: "member", PlaceholderDN: "cn=placeholder,ou=groups," + suffix}
+	return enableOverlaysWith(cc, dbDN, suffix, f, ctx, false)
+}
+
+// enableOverlaysWith is enableOverlays for a directory laid out differently from the standard one. skipData leaves out
+// the steps that add entries (the directory's entries don't exist yet, for example while an import is still to copy them).
+func enableOverlaysWith(cc *ldapclient.Client, dbDN, suffix string, f bundledFeatures, ctx overlays.Context, skipData bool) error {
 	st := &overlays.State{DBDN: dbDN, Suffix: suffix, ModuleDN: "cn=module{0},cn=config", Overlays: map[string]*overlays.Overlay{}}
 	// The server image loads these modules at first start, so nothing needs loading.
 	st.Modules = []string{"memberof", "refint"}
-	ctx := overlays.Context{Suffix: suffix, UsersBase: "ou=people," + suffix, GroupsBase: "ou=groups," + suffix, GroupClass: "groupOfNames", MemberAttr: "member", PlaceholderDN: "cn=placeholder,ou=groups," + suffix}
 	for _, id := range []string{"memberof", "refint"} {
 		if (id == "memberof" && !f.MemberOf) || (id == "refint" && !f.Refint) {
 			continue
@@ -251,6 +257,9 @@ func enableOverlays(cc *ldapclient.Client, dbDN, suffix string, f bundledFeature
 			return err
 		}
 		for _, op := range plan.Ops {
+			if skipData && op.Target == "data" {
+				continue
+			}
 			if err := applyOp(cc, op); err != nil && !ldapclient.IsCode(err, ldapclient.CodeAlreadyExists) {
 				return fmt.Errorf("turning on %s: %w", id, err)
 			}

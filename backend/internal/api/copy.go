@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 
@@ -322,4 +323,20 @@ func verifyCopy(back, todo []ldapclient.Entry, skipped map[string]bool, progress
 		}
 	}
 	return v
+}
+
+// addHashWarnings adds the warnings about password storage that a check shows.
+func addHashWarnings(rep *migCheck) {
+	unsupported := 0
+	for _, h := range rep.Hashes {
+		if !h.Supported {
+			unsupported += h.Count
+		}
+	}
+	if unsupported > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d passwords use a storage method the new server can't check. Those people won't be able to sign in until their password is reset.", unsupported))
+	}
+	if rep.PlainText > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d passwords are stored in plain text on the old server. They are copied as they are; reset them afterwards so they are stored safely.", rep.PlainText))
+	}
 }
