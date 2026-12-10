@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, MailSettings, ReminderStatus } from "./api";
 import { Notice } from "./ui";
+import { EmailWording } from "./EmailWording";
 
 const PRESETS: Record<MailSettings["security"], { label: string; port: number; hint: string }> = {
   starttls: { label: "STARTTLS (usually port 587)", port: 587, hint: "Starts plain, then switches to an encrypted connection. The most common choice." },
@@ -118,6 +119,7 @@ export function Email() {
           }}>Check now</button>
         </div>
       </div>
+      <EmailWording />
     </div>
   );
 }

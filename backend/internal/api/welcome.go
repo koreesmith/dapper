@@ -32,17 +32,11 @@ func (s *Server) sendWelcome(dn, username string, attrs map[string][]string) (bo
 	if v := attrs["givenName"]; len(v) > 0 {
 		given = strings.TrimSpace(v[0])
 	}
-	hello := "Hello,\n\n"
-	if given != "" && !strings.ContainsAny(given, "\r\n") {
-		hello = "Hello " + given + ",\n\n"
-	}
-	site, host := siteName(cfg.Mail), hostOf(cfg.Mail.PublicURL)
-	err = s.send(cfg.Mail, mail.Message{To: to, Subject: "Welcome to " + site, Body: hello +
-		"An account has been created for you on " + host + ".\n\n" +
-		"Your username is: " + username + "\n\n" +
-		"To choose your password, open this link within the next 7 days. It can be used once:\n\n" +
-		cfg.Mail.PublicURL + "/#/reset/" + tok + "\n\n" +
-		"After that you can sign in at " + cfg.Mail.PublicURL + "\n\n" + site + "\n"})
+	m := s.dirMail()
+	vals := emailVars(siteName(m), hostOf(cfg.Mail.PublicURL), cfg.Mail.PublicURL, given, username)
+	vals["link"] = cfg.Mail.PublicURL + "/#/reset/" + tok
+	subject, body := s.renderEmail("welcome", vals)
+	err = s.send(m, mail.Message{To: to, Subject: subject, Body: body})
 	if err != nil {
 		s.resets.Revoke(dn)
 		return false, "The welcome message couldn't be sent: " + err.Error() + "."

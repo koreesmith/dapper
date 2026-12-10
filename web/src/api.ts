@@ -230,7 +230,24 @@ let serverDirectory = "";
 export const setServerDirectory = (id: string) => { serverDirectory = id; };
 const forDir = (path: string) => (serverDirectory ? `${path}${path.includes("?") ? "&" : "?"}directory=${encodeURIComponent(serverDirectory)}` : path);
 
+export interface EmailKindView {
+  id: string; title: string; when: string; placeholders: { name: string; help: string }[]; required: string[];
+  subject: string; body: string; custom: boolean; defaultSubject: string; defaultBody: string;
+}
+export interface EmailWording {
+  directory: { id: string; name: string; suffix: string }; kinds: EmailKindView[];
+  fromName: string; serverFromName: string; enabled: boolean;
+}
+const withDir = (path: string, directory: string) => (directory ? `${path}?directory=${encodeURIComponent(directory)}` : path);
+
 export const api = {
+  emailWording: (directory: string) => req<EmailWording>(withDir("/api/admin/mail/templates", directory)),
+  saveEmailWording: (directory: string, fromName: string, templates: Record<string, { subject: string; body: string }>) =>
+    req<{ ok: boolean }>(withDir("/api/admin/mail/templates", directory), json("PUT", { fromName, templates })),
+  previewEmail: (directory: string, p: { kind: string; subject: string; body: string; fromName: string }) =>
+    req<{ subject: string; body: string; from: string }>(withDir("/api/admin/mail/templates/preview", directory), json("POST", p)),
+  testEmail: (directory: string, p: { kind: string; subject: string; body: string; fromName: string }) =>
+    req<{ sentTo: string }>(withDir("/api/admin/mail/templates/test", directory), json("POST", p)),
   forgotStatus: () => req<{ enabled: boolean }>("/api/password/forgot"),
   forgotPassword: (username: string, directory?: string) => req<{ message: string }>("/api/password/forgot", json("POST", { username, directory })),
   directories: () => req<{ directories: DirectoryChoice[]; typed?: boolean }>("/api/directories"),

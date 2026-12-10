@@ -21,9 +21,9 @@ try {
   await scanThemes(p, "email page");
 
   // choosing a connection type moves the port to match
-  await p.locator(".page select").selectOption("tls");
+  await p.locator(".page select").first().selectOption("tls");
   ok("choosing TLS sets port 465", (await p.getByLabel("Port", { exact: true }).inputValue()) === "465");
-  await p.locator(".page select").selectOption("starttls");
+  await p.locator(".page select").first().selectOption("starttls");
   ok("choosing STARTTLS sets port 587", (await p.getByLabel("Port", { exact: true }).inputValue()) === "587");
 
   // turning it on with an incomplete form is refused, in plain words
@@ -36,7 +36,7 @@ try {
   await p.getByLabel("Mail server", { exact: true }).fill("mail.example.org");
   await p.getByLabel("Send from (address)").fill("dapper@example.org");
   await p.getByLabel("Dapper's web address").fill("https://dapper.example.org");
-  await p.locator(".page select").selectOption("none");
+  await p.locator(".page select").first().selectOption("none");
   await p.getByRole("button", { name: "Save" }).click();
   await p.getByText(/only allowed to a mail server on this machine/i).waitFor();
   ok("no encryption is refused for a remote server", true);

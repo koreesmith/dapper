@@ -4,6 +4,13 @@
 
 Work in progress.
 
+### Email wording
+- **Email, Email wording** lets a server administrator rewrite the reset link, password-changed, welcome and expiry
+  reminder messages, and the sender name, for each directory separately. Values such as `{link}` and `{username}` are
+  filled in when sent; each message accepts only its own, the link is required where it is needed, and a preview and a
+  test send (to your own address, with made-up values) come with it. Restoring the default stores nothing. See
+  [docs/email.md](docs/email.md).
+
 ### Importing a domain from another server
 - **Directories, Import from another server** reads an existing directory (any LDAP server, with its manager's name and
   password, used for the copy only and never saved), works out where people, groups and administrators live, and
