@@ -102,12 +102,11 @@ func (s *Server) sendResetLink(who, ip string) {
 		return
 	}
 	link := cfg.Mail.PublicURL + "/#/reset/" + tok
-	site, host := siteName(cfg.Mail), hostOf(cfg.Mail.PublicURL)
-	err = s.send(cfg.Mail, mail.Message{To: to, Subject: "Reset your " + site + " password", Body: greeting(e) +
-		"We received a request to reset the password for the account \"" + accountName(e, dn) + "\" on " + host + ".\n\n" +
-		"To choose a new password, open this link within the next hour. It can be used once:\n\n" + link + "\n\n" +
-		"If you didn't ask for this, you can ignore this message. Your password stays the same until someone opens the link and chooses a new one.\n\n" +
-		site + "\n"})
+	m := s.dirMail()
+	vals := emailVars(siteName(m), hostOf(cfg.Mail.PublicURL), cfg.Mail.PublicURL, first(e.Values("givenName")), accountName(e, dn))
+	vals["link"] = link
+	subject, body := s.renderEmail("reset", vals)
+	err = s.send(m, mail.Message{To: to, Subject: subject, Body: body})
 	if err != nil {
 		s.resets.Revoke(dn)
 		log.Printf("password reset: sending to %s failed: %v", to, err)
@@ -250,11 +249,11 @@ func (s *Server) notifyPasswordChanged(dn, how string) {
 			return
 		}
 		to := strings.TrimSpace(e.Values("mail")[0])
-		site := siteName(cfg.Mail)
-		err = s.send(cfg.Mail, mail.Message{To: to, Subject: "Your password was changed", Body: greeting(e) +
-			"The password for the account \"" + accountName(e, dn) + "\" on " + hostOf(cfg.Mail.PublicURL) + " was changed on " +
-			time.Now().Format("2 January 2006 at 15:04 MST") + ".\n\n" + how + "\n\n" +
-			"If this was you, there is nothing more to do. If it wasn't, contact your administrator right away.\n\n" + site + "\n"})
+		m := s.dirMail()
+		vals := emailVars(siteName(m), hostOf(cfg.Mail.PublicURL), cfg.Mail.PublicURL, first(e.Values("givenName")), accountName(e, dn))
+		vals["time"], vals["how"] = time.Now().Format("2 January 2006 at 15:04 MST"), how
+		subject, body := s.renderEmail("changed", vals)
+		err = s.send(m, mail.Message{To: to, Subject: subject, Body: body})
 		if err != nil {
 			log.Printf("password changed notice to %s failed: %v", to, err)
 		}

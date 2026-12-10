@@ -71,3 +71,25 @@ Nothing is sent to suspended or locked people, to people without an email addres
 expired (those people can use "Forgot your password?"). Turn the whole thing off with "Remind people by email before
 their password expires" on the Email page. **Check now** on that page runs a check immediately and says how many
 messages it sent, which is the easy way to test it.
+
+## Changing what the emails say
+
+Under **Email, Email wording** you can change the words of the four messages Dapper sends: the password reset link, the
+password-changed notice, the welcome message and the expiry reminder. Each directory has its own wording and its own
+sender name, so a server with several directories can speak to each group of people in its own voice. Only server
+administrators can change it; with more than one directory, choose which one at the top of the panel.
+
+- The text is plain text. Parts in curly braces, such as `{link}`, `{username}`, `{site}` or `{greeting}`, are filled in
+  when the message is sent. Click a value under the message to put it at the cursor; **What each value means** lists them
+  all. Each message can use only the values that make sense for it, and anything else is refused with the allowed list.
+- A message that can't work without a link (the reset link and the welcome message) must contain `{link}`. Nothing can
+  put a password in an email, and the link is always built from Dapper's own web address.
+- **Preview** shows the message with made-up values. **Send me a test** sends it, marked `[Test]`, with made-up values
+  and a link that goes nowhere, to your own address in the directory you are signed in to.
+- **Restore default** puts back the built-in wording; saving a message that equals the built-in one stores nothing, so
+  later improvements to the built-in wording still reach everyone who hasn't changed it.
+- A name left empty uses the **Sender name** set above for the server. Values coming from the directory (a first name or
+  a username) are cut to one line, so they can't add headers or other lines to a message.
+
+If a saved message can ever no longer be used (for example after a downgrade), Dapper sends the built-in wording instead
+of a message nobody can act on. Saves are recorded on the Activity page (`mail.templates`, `mail.templates.test`).

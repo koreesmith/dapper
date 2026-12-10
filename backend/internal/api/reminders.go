@@ -197,13 +197,11 @@ func (s *Server) sendExpiryEmail(e ldapclient.Entry, expiry time.Time, days int)
 	if days == 1 {
 		when = "tomorrow"
 	}
-	site, host := siteName(cfg.Mail), hostOf(cfg.Mail.PublicURL)
-	err := s.send(cfg.Mail, mail.Message{To: to, Subject: "Your " + site + " password expires " + when,
-		Body: greeting(&e) +
-			"The password for the account \"" + accountName(&e, e.DN) + "\" on " + host + " expires " + when +
-			", on " + expiry.Local().Format("2 January 2006") + ".\n\n" +
-			"To choose a new one, sign in at " + cfg.Mail.PublicURL + " and use \"Change password\" on the My account page.\n\n" +
-			"If it expires first, use \"Forgot your password?\" on the sign-in page, or ask an administrator to reset it.\n\n" + site + "\n"})
+	m := s.dirMail()
+	vals := emailVars(siteName(m), hostOf(cfg.Mail.PublicURL), cfg.Mail.PublicURL, first(e.Values("givenName")), accountName(&e, e.DN))
+	vals["when"], vals["days"], vals["date"] = when, fmt.Sprint(days), expiry.Local().Format("2 January 2006")
+	subject, body := s.renderEmail("expiry", vals)
+	err := s.send(m, mail.Message{To: to, Subject: subject, Body: body})
 	if err != nil {
 		log.Printf("password expiry reminder to %s failed: %v", to, err)
 		return false

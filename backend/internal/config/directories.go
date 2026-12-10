@@ -29,6 +29,23 @@ type Directory struct {
 	Admin    Admin    `yaml:"admin"`
 	Password Password `yaml:"password"`
 	Unix     Unix     `yaml:"unix"`
+
+	// Messages is this directory's own wording for the emails Dapper sends, and its sender name. It is not one of
+	// the flat settings fields: it is carried through saves of them (see syncDirectory) and changed on its own.
+	Messages Messages `yaml:"messages,omitempty"`
+}
+
+// Messages is the wording of a directory's emails. A kind with no entry uses Dapper's built-in wording, and an empty
+// FromName uses the server-wide sender name.
+type Messages struct {
+	FromName  string              `yaml:"fromName,omitempty" json:"fromName"`
+	Templates map[string]Template `yaml:"templates,omitempty" json:"templates"`
+}
+
+// Template is the subject and body of one kind of email, with {placeholders} Dapper fills in.
+type Template struct {
+	Subject string `yaml:"subject" json:"subject"`
+	Body    string `yaml:"body" json:"body"`
 }
 
 // DirectoryInfo is what may be shown to anyone choosing a directory.
@@ -90,6 +107,7 @@ func (c *Settings) syncDirectory() []Directory {
 	list := append([]Directory(nil), c.Directories...)
 	for i := range list {
 		if list[i].ID == id {
+			d.Messages = list[i].Messages
 			d.Name, d.Suffix = list[i].Name, list[i].Suffix
 			if d.Suffix == "" {
 				d.Suffix = SuffixOf(d.Users.BaseDN)
@@ -402,4 +420,28 @@ func (s *Store) ResolveDirectory(text string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// MessagesOf is a directory's own email wording (empty when it has none, or there is no such directory).
+func (s *Store) MessagesOf(id string) Messages {
+	for _, d := range s.Get().Directories {
+		if d.ID == id || id == "" && d.ID == s.Get().Dir {
+			return d.Messages
+		}
+	}
+	return Messages{}
+}
+
+// SetMessages saves a directory's email wording and sender name.
+func (s *Store) SetMessages(id string, m Messages) error {
+	c := *s.Get()
+	list := append([]Directory(nil), c.Directories...)
+	for i := range list {
+		if list[i].ID == id {
+			list[i].Messages = m
+			c.Directories = list
+			return s.saveList(&c)
+		}
+	}
+	return fmt.Errorf("there is no directory called %q", id)
 }
