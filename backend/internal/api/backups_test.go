@@ -5,10 +5,14 @@ import (
 	"compress/gzip"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	auditrec "github.com/koreesmith/dapper/backend/internal/audit"
+	"github.com/koreesmith/dapper/backend/internal/ldapclient"
 )
 
 func writeArchive(t *testing.T, path string, files [][2]string) {
@@ -126,5 +130,73 @@ func TestBackupsAreListedByDirectoryAndAskedForPerDirectory(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(filepath.Join(dir, "request")); len(b) != 0 {
 		t.Errorf("a whole-server request is empty: %q", b)
+	}
+}
+
+func unlockedGet(t *testing.T, s *Server, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	sess := s.sessions.Create("uid=x,"+aPeople, true, "a", &ldapclient.Client{})
+	sess.SetServer(true)
+	sess.SetConfigConn(&ldapclient.Client{})
+	req := httptest.NewRequest("GET", path, nil)
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: sess.ID})
+	w := httptest.NewRecorder()
+	s.Handler(nil).ServeHTTP(w, req)
+	return w
+}
+
+func TestExportStreamsOneDirectoryOutOfABackup(t *testing.T) {
+	withAuditLog(t)
+	dir := t.TempDir()
+	t.Setenv("DAPPER_BACKUP_DIR", dir)
+	s := twoDirectories(t)
+	big := "dn: dc=b,dc=com\nobjectClass: dcObject\n\n" + strings.Repeat("dn: uid=u,dc=b,dc=com\nuserPassword:: e1NTSEF9eA==\n\n", 200000) // about 10 MB
+	name := "dapper-ldap-manual-20261210-100000.tar.gz"
+	writeArchive(t, filepath.Join(dir, name), [][2]string{
+		{"./manifest", twoDBManifest}, {"./config.ldif", "x"},
+		{"./data-1.ldif", "dn: dc=a,dc=com\n\n"}, {"./data-2.ldif", big},
+	})
+
+	// Locked: refused, as downloading a backup is, because the file holds every password hash.
+	w := callRole(t, s, "a", true, true, "GET", "/api/admin/backups/ldif?name="+name+"&suffix=dc=b,dc=com")
+	if w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "dn:") {
+		t.Fatalf("locked: %d", w.Code)
+	}
+
+	w = unlockedGet(t, s, "/api/admin/backups/ldif?name="+name+"&suffix=DC=b,%20dc=com")
+	if w.Code != http.StatusOK || w.Body.String() != big {
+		t.Fatalf("export of the second directory: %d, %d bytes (want %d)", w.Code, w.Body.Len(), len(big))
+	}
+	if cd := w.Header().Get("Content-Disposition"); !strings.Contains(cd, "dapper-export-dc-b-dc-com.ldif") {
+		t.Errorf("file name: %q", cd)
+	}
+	if strings.Contains(w.Body.String(), "dc=a,dc=com") {
+		t.Error("nothing of the other directory")
+	}
+	w = unlockedGet(t, s, "/api/admin/backups/ldif?name="+name+"&suffix=dc=a,dc=com")
+	if w.Body.String() != "dn: dc=a,dc=com\n\n" {
+		t.Errorf("first directory: %q", w.Body)
+	}
+
+	for path, want := range map[string]int{
+		"/api/admin/backups/ldif?name=" + name + "&suffix=dc=nope,dc=com":                           http.StatusNotFound,
+		"/api/admin/backups/ldif?name=../etc/passwd&suffix=dc=a,dc=com":                             http.StatusBadRequest,
+		"/api/admin/backups/ldif?name=" + name:                                                      http.StatusBadRequest,
+		"/api/admin/backups/ldif?name=dapper-ldap-manual-20300101-000000.tar.gz&suffix=dc=a,dc=com": http.StatusNotFound,
+	} {
+		if w := unlockedGet(t, s, path); w.Code != want {
+			t.Errorf("%s: %d want %d", path, w.Code, want)
+		}
+	}
+
+	found := false
+	evs, _ := auditLog.Find(auditrec.Query{})
+	for _, e := range evs {
+		if e.Action == "directory.export" && e.Target == "dc=b,dc=com" && e.Directory == auditrec.ServerWide {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("an export is recorded on the Activity page")
 	}
 }

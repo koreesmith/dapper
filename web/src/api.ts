@@ -353,6 +353,7 @@ export const api = {
   directoryRemovePreview: (id: string) => req<RemovePreview>(`/api/admin/directories/remove?id=${encodeURIComponent(id)}`),
   directoryRemove: (id: string, confirm: string) => req<{ ok: boolean; note?: string }>("/api/admin/directories", json("DELETE", { id, confirm })),
   backupNow: (directory?: string) => req<{ requested: boolean }>("/api/admin/backups", json("POST", { directory })),
+  exportUrl: (name: string, suffix: string) => `/api/admin/backups/ldif?name=${encodeURIComponent(name)}&suffix=${encodeURIComponent(suffix)}`,
   backupUrl: (name: string) => `/api/admin/backups/download?name=${encodeURIComponent(name)}`,
   connectInfo: () => req<ConnectInfo>("/api/admin/connect"),
 

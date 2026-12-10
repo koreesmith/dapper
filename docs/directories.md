@@ -77,3 +77,19 @@ named for the directory, is kept and pruned on its own, and restores only that d
 the page shows gain the directory's base name when you choose to bring back one directory, and every other directory is
 left exactly as it is. Backups made before 3.0 restore as they always did. Details and a test plan are in
 [testing-backups.md](testing-backups.md).
+
+## Exporting a directory
+
+**Server, Backups, Export a directory** has two ways to take a directory out.
+
+- **As a file.** Choose **Only** that directory under **Back up**, press **Back up now**, unlock the server settings, and
+  use **Export as LDIF** on the new row. The file holds the directory's entries and password hashes as of that backup
+  (the directory itself is not changed), is streamed out of the backup so a large directory is never held in memory, and
+  is recorded on the Activity page. It needs the same unlock as downloading a backup, because it holds every password
+  hash: keep it private and delete it when you are done. To load it into an empty database, create the database with the
+  same base name and run `slapadd -b <base name> -l <file>` with the server stopped. The result is identical to the
+  original, entry for entry.
+- **To another Dapper server.** The panel shows the three values to type into the other server's **Directories, Import
+  from another server** page: the address (`ldaps://<this server>:<port>`), the manager account (`cn=admin,<base name>`)
+  and the base name. The password is the directory manager's, shown once when the directory was created. The import only
+  reads from this server, can be repeated to catch up before you switch over, and verifies every entry.

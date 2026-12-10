@@ -306,3 +306,61 @@ func parseManifest(text string) backupManifest {
 	}
 	return m
 }
+
+// backupsLDIF streams one directory's data out of a backup as an LDIF file: the export of that directory, with
+// password hashes, as it was when the backup was made. Like downloading the whole backup it needs the server settings
+// unlocked, and it is recorded on the Activity page. The archive is read as a stream, so a large directory is never
+// held in memory.
+func (s *Server) backupsLDIF(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	if sess.ConfigConn(configIdle) == nil {
+		fail(w, http.StatusForbidden, "An export contains every password hash, so it needs the server settings unlocked. Unlock them on the Server page and try again.")
+		return
+	}
+	name, suffix := r.URL.Query().Get("name"), strings.TrimSpace(r.URL.Query().Get("suffix"))
+	if !validBackupName(name) || suffix == "" {
+		fail(w, http.StatusBadRequest, "Unknown backup.")
+		return
+	}
+	path := filepath.Join(backupDir(), name)
+	file := ""
+	for i, d := range readManifest(path).databases {
+		if strings.EqualFold(strings.ReplaceAll(d.suffix, " ", ""), strings.ReplaceAll(suffix, " ", "")) {
+			file, suffix = "data-"+strconv.Itoa(i+1)+".ldif", d.suffix
+			break
+		}
+	}
+	if file == "" {
+		fail(w, http.StatusNotFound, "That backup doesn't hold that directory.")
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		fail(w, http.StatusNotFound, "That backup isn't there any more.")
+		return
+	}
+	defer f.Close()
+	zr, err := gzip.NewReader(f)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "That backup can't be read.")
+		return
+	}
+	tr := tar.NewReader(zr)
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			fail(w, http.StatusNotFound, "That backup doesn't hold that directory's data.")
+			return
+		}
+		if strings.TrimPrefix(h.Name, "./") != file {
+			continue
+		}
+		slug := strings.Trim(regexp.MustCompile(`[^a-z0-9]+`).ReplaceAllString(strings.ToLower(suffix), "-"), "-")
+		out := "dapper-export-" + slug + ".ldif"
+		audit(sess, "directory.export", suffix, "from", name)
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+out+`"`)
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = io.Copy(w, tr)
+		return
+	}
+}

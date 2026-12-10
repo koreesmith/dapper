@@ -78,7 +78,7 @@ export function Server() {
           <p className="sub">The features, indexes and access rules below belong to one directory's database. Every preview names the directory it will change, and no other directory is touched.{state.directory && <> Working on <strong>{state.directory.name}</strong> ({state.directory.suffix}).</>}</p>
         </div>
       )}
-      <Backups unlocked={state.unlocked} />
+      <Backups unlocked={state.unlocked} host={connect?.host} ldapsPort={connect?.ldapsPort} />
       {done && <Notice kind="ok">{done.text}{done.backup && <> A copy of the previous configuration was saved (<a href={`/api/admin/overlays/backup?name=${encodeURIComponent(done.backup)}`}>download {done.backup}</a>).</>}</Notice>}
 
       {state.unlocked ? (

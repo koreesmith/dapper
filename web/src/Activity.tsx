@@ -21,7 +21,7 @@ const LABELS: Record<string, string> = {
   "raw.delete": "Deleted an entry (Advanced)", "server.schema.add": "Added a schema", "server.index": "Changed an index", "server.acl": "Changed access rules",
   "server.tls": "Changed TLS settings", "server.acl.service-read": "Let service accounts read the directory", "server.acl.set": "Changed access rules",
   "server.schema.sshkeys": "Added the SSH key schema", "server.index.add": "Added an index", "server.index.remove": "Removed an index", "server.tls.set": "Changed TLS settings",
-  "directory.create": "Added a directory", "directory.import": "Imported a directory", "directory.remove": "Removed a directory",
+  "directory.create": "Added a directory", "directory.import": "Imported a directory", "directory.remove": "Removed a directory", "directory.export": "Exported a directory",
   "directories.sign-in-list": "Changed whether the sign-in page lists directories", "server-admins.set": "Changed who the server administrators are",
   "serviceaccount.create": "Created a service account", "serviceaccount.password": "Changed a service account's password", "serviceaccount.delete": "Deleted a service account",
   "backup.request": "Asked for a backup", "backup.download": "Downloaded a backup", "setup.bundled": "Set up a directory server",

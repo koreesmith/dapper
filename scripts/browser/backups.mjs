@@ -35,9 +35,17 @@ await p.waitForTimeout(300);
 ok("the request names the directory", sent && sent.directory && sent.directory !== "", sent);
 await p.unroute("**/api/admin/backups");
 
+// export and copy to another server
+await panel.getByText("Export a directory, or copy it to another server").click();
+ok("the export warns that it holds password hashes", await panel.getByText("An export holds every password hash").isVisible());
+ok("export links are not offered while the server settings are locked", (await panel.getByRole("link", { name: /as LDIF/ }).count()) === 0);
+await panel.getByRole("combobox", { name: "Directory", exact: true }).selectOption({ label: env("SECOND_NAME") });
+const conn = await panel.locator("pre.code").first().textContent();
+ok("the connection values for another server's import page are shown", /ldaps:\/\/\S+:\d+/.test(conn) && /Manager account: cn=admin,dc=/.test(conn) && /Base name:\s+dc=/.test(conn), conn);
+
 // restore commands
 await panel.getByText("Restore from a backup").click();
-const pre = panel.locator("pre.code");
+const pre = panel.locator("pre.code").last();
 const whole = panel.getByLabel("Backup to restore");
 const opts = await whole.locator("option").allTextContents();
 const serverOpt = opts.findIndex((o) => o.includes("Made on request"));
