@@ -186,7 +186,7 @@ func (s *Server) serverGet(w http.ResponseWriter, _ *http.Request, sess *session
 		"database": st.DBDN, "suffix": st.Suffix, "rootDN": first(db.Values("olcRootDN")),
 		"schemas": schemas, "sshKeysSchema": classes["ldappublickey"],
 		"indexes": parseIndexes(db.Values("olcDbIndex")), "acl": acl, "tls": tlsOut, "replication": repl,
-		"serviceAccount": cfg.LDAP.BindDN,
+		"serviceAccount": cfg.LDAP.BindDN, "directory": s.directoryNote(),
 	})
 }
 
@@ -461,7 +461,7 @@ func (s *Server) serverPreview(w http.ResponseWriter, r *http.Request, sess *ses
 		failLDAP(w, err)
 		return
 	}
-	writeJSON(w, map[string]any{"summary": p.Summary, "warnings": p.Warnings, "ldif": p.LDIF("config")})
+	writeJSON(w, map[string]any{"summary": s.nameDirectoryIn(p.Summary), "warnings": p.Warnings, "ldif": p.LDIF("config"), "directory": s.directoryNote()})
 }
 
 func (s *Server) serverApply(w http.ResponseWriter, r *http.Request, sess *session.Session) {
@@ -500,7 +500,7 @@ func (s *Server) serverApply(w http.ResponseWriter, r *http.Request, sess *sessi
 	}
 	for i, op := range p.Ops {
 		if err := applyOp(cc, op); err != nil {
-			audit(sess, "server.failed", req.Kind)
+			audit(sess, "server.failed", req.Kind, "directory", s.directoryNote()["name"])
 			code, msg := friendlyOverlayError(err, req.Kind)
 			writeJSONStatus(w, code, map[string]any{
 				"error":  fmt.Sprintf("%s %d of %d steps were completed before this. A copy of the previous configuration is saved as %s.", msg, i, len(p.Ops), backup),
@@ -509,6 +509,6 @@ func (s *Server) serverApply(w http.ResponseWriter, r *http.Request, sess *sessi
 			return
 		}
 	}
-	audit(sess, "server."+req.Kind, st.DBDN)
-	writeJSON(w, map[string]any{"ok": true, "backup": backup})
+	audit(sess, "server."+req.Kind, st.DBDN, "directory", s.directoryNote()["name"])
+	writeJSON(w, map[string]any{"ok": true, "backup": backup, "directory": s.directoryNote()})
 }

@@ -21,7 +21,13 @@ type Event struct {
 	Action string            `json:"action"`
 	Target string            `json:"target,omitempty"`
 	Detail map[string]string `json:"detail,omitempty"`
+	// Directory says which directory the event belongs to: its id, ServerWide for what concerns the whole server, or
+	// empty for an event recorded before there could be more than one directory (those belong to the first).
+	Directory string `json:"directory,omitempty"`
 }
+
+// ServerWide marks an event that belongs to no one directory (adding a directory, backups, mail, certificates).
+const ServerWide = "*"
 
 const (
 	keepInMemory = 20000            // events available on the Activity page
@@ -117,11 +123,17 @@ func (l *Log) Add(e Event) {
 type Query struct {
 	Text     string // matches the actor, action, target or any detail value
 	Category string // action prefix such as "user" or "group"; "" for all
+	// Allow, when set, keeps only the events it accepts. The Activity page uses it to show an administrator just
+	// the events of their own directory.
+	Allow    func(Event) bool
 	Page     int
 	PageSize int
 }
 
 func (e Event) matches(q Query) bool {
+	if q.Allow != nil && !q.Allow(e) {
+		return false
+	}
 	if q.Category != "" && !strings.HasPrefix(e.Action, q.Category) {
 		return false
 	}

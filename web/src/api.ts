@@ -72,7 +72,7 @@ export interface OverlayView {
   id: string; name: string; summary: string; why: string; warning?: string; params: OverlayParam[];
   enabled: boolean | null; values: Record<string, string>; notes?: string[];
 }
-export interface OverlayState { unlocked: boolean; unlockError?: string; database?: string; suffix: string; overlays: OverlayView[] }
+export interface OverlayState { unlocked: boolean; unlockError?: string; database?: string; suffix: string; overlays: OverlayView[]; directory?: { id: string; name: string; suffix: string } }
 export interface OverlayRequest { overlay: string; action: "enable" | "update" | "disable"; values: Record<string, string>; dbDN?: string; confirmed?: boolean; refresh?: boolean }
 export interface OverlayPreview {
   summary: string[]; warnings: string[]; unlocked: boolean; ldif: string; dataLDIF: string; commands: { config?: string; data?: string };
@@ -86,8 +86,8 @@ export interface GIDPreview {
 export interface PersonGIDPreview { person: string; old: string; new: string; group: string; warnings: string[] }
 export interface GIDFix { label: string; kind: "groupGID" | "personGID" | "createGroup"; groupDN?: string; personDN?: string; gid: string; groupName?: string }
 export interface GIDIssue { kind: string; title: string; detail: string; fixes: GIDFix[] }
-export interface ActivityEvent { time: string; actor: string; action: string; target?: string; detail?: Record<string, string> }
-export interface ActivityPage { events: ActivityEvent[]; total: number; page: number; pageSize: number }
+export interface ActivityEvent { time: string; actor: string; action: string; target?: string; detail?: Record<string, string>; directory?: string }
+export interface ActivityPage { events: ActivityEvent[]; total: number; page: number; pageSize: number; directories?: { id: string; name: string }[] }
 export interface PasswordPolicy {
   minLength: number; enforced: boolean; history?: number; maxAgeDays?: number; lockout?: boolean; maxFailures?: number;
   lockoutMinutes: number; expiresOn?: string; daysLeft?: number;
@@ -225,6 +225,11 @@ async function putPhoto(path: string, blob: Blob): Promise<void> {
   }
 }
 
+/** The directory the Server page works on; "" means the one signed in to. Set by the page's directory chooser. */
+let serverDirectory = "";
+export const setServerDirectory = (id: string) => { serverDirectory = id; };
+const forDir = (path: string) => (serverDirectory ? `${path}${path.includes("?") ? "&" : "?"}directory=${encodeURIComponent(serverDirectory)}` : path);
+
 export const api = {
   forgotStatus: () => req<{ enabled: boolean }>("/api/password/forgot"),
   forgotPassword: (username: string, directory?: string) => req<{ message: string }>("/api/password/forgot", json("POST", { username, directory })),
@@ -267,9 +272,9 @@ export const api = {
   removePhoto: (dn: string) => req(`/api/admin/user/photo?${q(dn)}`, { method: "DELETE" }),
 
   // more server settings
-  serverConfig: () => req<ServerConfig>("/api/admin/server/config"),
-  previewServer: (c: ServerChange) => req<ServerPreview>("/api/admin/server/preview", json("POST", c)),
-  applyServer: (c: ServerChange) => req<{ ok: boolean; backup: string }>("/api/admin/server/apply", json("POST", { ...c, confirmed: true })),
+  serverConfig: () => req<ServerConfig>(forDir("/api/admin/server/config")),
+  previewServer: (c: ServerChange) => req<ServerPreview>(forDir("/api/admin/server/preview"), json("POST", c)),
+  applyServer: (c: ServerChange) => req<{ ok: boolean; backup: string }>(forDir("/api/admin/server/apply"), json("POST", { ...c, confirmed: true })),
 
   // units (sections of the people container)
   units: () => req<{ units: Unit[]; baseDN: string }>("/api/admin/ous"),
@@ -304,15 +309,15 @@ export const api = {
   saveFieldPolicy: (fields: Field[]) => req<{ fields: Field[] }>("/api/admin/settings/fields", json("PUT", { fields })),
 
   // directory server features (overlays)
-  overlays: () => req<OverlayState>("/api/admin/overlays"),
+  overlays: () => req<OverlayState>(forDir("/api/admin/overlays")),
   unlockOverlays: (dn: string, password: string) => req<{ unlocked: boolean }>("/api/admin/overlays/unlock", json("POST", { dn, password })),
   lockOverlays: () => req<{ unlocked: boolean }>("/api/admin/overlays/lock", { method: "POST" }),
-  previewOverlay: (r: OverlayRequest) => req<OverlayPreview>("/api/admin/overlays/preview", json("POST", r)),
-  applyOverlay: (r: OverlayRequest) => req<{ ok: boolean; backup: string; refreshedGroups: number }>("/api/admin/overlays/apply", json("POST", r)),
-  refreshMemberOf: () => req<{ refreshedGroups: number }>("/api/admin/overlays/memberof/refresh", json("POST", { confirmed: true })),
+  previewOverlay: (r: OverlayRequest) => req<OverlayPreview>(forDir("/api/admin/overlays/preview"), json("POST", r)),
+  applyOverlay: (r: OverlayRequest) => req<{ ok: boolean; backup: string; refreshedGroups: number }>(forDir("/api/admin/overlays/apply"), json("POST", r)),
+  refreshMemberOf: () => req<{ refreshedGroups: number }>(forDir("/api/admin/overlays/memberof/refresh"), json("POST", { confirmed: true })),
 
-  activity: (p: { q: string; category: string; page: number }) =>
-    req<ActivityPage>(`/api/admin/audit?q=${encodeURIComponent(p.q)}&category=${p.category}&page=${p.page}&pageSize=50`),
+  activity: (p: { q: string; category: string; page: number; directory?: string }) =>
+    req<ActivityPage>(`/api/admin/audit?q=${encodeURIComponent(p.q)}&category=${p.category}&page=${p.page}&pageSize=50&directory=${encodeURIComponent(p.directory ?? "")}`),
 
   mail: () => req<{ mail: MailSettings; reminders: ReminderStatus }>("/api/admin/mail"),
   runReminders: () => req<{ sent: number }>("/api/admin/mail/reminders", { method: "POST" }),

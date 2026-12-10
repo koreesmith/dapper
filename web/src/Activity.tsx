@@ -19,11 +19,17 @@ const LABELS: Record<string, string> = {
   "overlays.update": "Changed a server feature", "overlays.disable": "Turned off a server feature", "overlays.failed": "A server change failed",
   "overlays.memberof.refresh": "Refreshed memberOf", "raw.add": "Added an entry (Advanced)", "raw.modify": "Edited an entry (Advanced)",
   "raw.delete": "Deleted an entry (Advanced)", "server.schema.add": "Added a schema", "server.index": "Changed an index", "server.acl": "Changed access rules",
-  "server.tls": "Changed TLS settings",
+  "server.tls": "Changed TLS settings", "server.acl.service-read": "Let service accounts read the directory", "server.acl.set": "Changed access rules",
+  "server.schema.sshkeys": "Added the SSH key schema", "server.index.add": "Added an index", "server.index.remove": "Removed an index", "server.tls.set": "Changed TLS settings",
+  "directory.create": "Added a directory", "directory.import": "Imported a directory", "directory.remove": "Removed a directory",
+  "directories.sign-in-list": "Changed whether the sign-in page lists directories", "server-admins.set": "Changed who the server administrators are",
+  "serviceaccount.create": "Created a service account", "serviceaccount.password": "Changed a service account's password", "serviceaccount.delete": "Deleted a service account",
+  "backup.request": "Asked for a backup", "backup.download": "Downloaded a backup", "setup.bundled": "Set up a directory server",
+  "settings.ca.update": "Changed the server certificate",
 };
 const CATEGORIES = [
   ["", "Everything"], ["login", "Sign-ins"], ["user", "People"], ["group", "Groups"], ["password", "Passwords"],
-  ["ou", "OUs"], ["settings", "Settings"], ["overlays", "Server features"], ["server", "Server configuration"], ["raw", "Advanced edits"],
+  ["ou", "OUs"], ["serviceaccount", "Service accounts"], ["settings", "Settings"], ["overlays", "Server features"], ["server", "Server configuration"], ["raw", "Advanced edits"],
 ];
 
 const shortName = (dn?: string) => {
@@ -37,6 +43,7 @@ export function Activity() {
   const [input, setInput] = useState("");
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
+  const [directory, setDirectory] = useState(""); // a server administrator can look at one directory, or the server's own events
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ActivityPage | null>(null);
   const [err, setErr] = useState("");
@@ -47,15 +54,17 @@ export function Activity() {
   }, [input]);
   useEffect(() => {
     let current = true;
-    api.activity({ q, category, page }).then((d) => { if (current) { setData(d); setErr(""); } })
+    api.activity({ q, category, page, directory }).then((d) => { if (current) { setData(d); setErr(""); } })
       .catch((x) => { if (current) setErr((x as Error).message); });
     return () => { current = false; };
-  }, [q, category, page]);
+  }, [q, category, page, directory]);
 
   const total = data?.total ?? 0;
   const size = data?.pageSize ?? 50;
   const pages = Math.max(1, Math.ceil(total / size));
-  const csv = `/api/admin/audit?format=csv&q=${encodeURIComponent(q)}&category=${category}`;
+  const csv = `/api/admin/audit?format=csv&q=${encodeURIComponent(q)}&category=${category}&directory=${encodeURIComponent(directory)}`;
+  const dirs = data?.directories; // only a server administrator is given the list
+  const nameOf = (id?: string) => (id === "*" ? "Server" : dirs?.find((d) => d.id === id)?.name ?? id ?? "");
 
   return (
     <div className="page">
@@ -70,21 +79,31 @@ export function Activity() {
             {CATEGORIES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
           </select>
         </label>
+        {dirs && dirs.length > 1 && (
+          <label className="inline">Directory
+            <select value={directory} onChange={(e) => { setDirectory(e.target.value); setPage(1); }}>
+              <option value="">All directories and the server</option>
+              {dirs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              <option value="*">The server itself</option>
+            </select>
+          </label>
+        )}
       </div>
       {err && <Notice kind="error">{err}</Notice>}
       <table className="users" tabIndex={0} aria-label="Activity">
-        <thead><tr><th>When</th><th>Who</th><th>What</th><th>About</th><th>Details</th></tr></thead>
+        <thead><tr><th>When</th>{dirs && dirs.length > 1 && <th>Directory</th>}<th>Who</th><th>What</th><th>About</th><th>Details</th></tr></thead>
         <tbody>
           {data?.events.map((e, i) => (
             <tr key={i} className={e.action.startsWith("login.") || e.action === "overlays.failed" ? "bad" : ""}>
               <td><time dateTime={e.time}>{new Date(e.time).toLocaleString()}</time></td>
+              {dirs && dirs.length > 1 && <td>{nameOf(e.directory)}</td>}
               <td>{shortName(e.actor) || <span className="sub">not signed in</span>}</td>
               <td>{LABELS[e.action] ?? e.action}</td>
               <td title={e.target}>{shortName(e.target) || e.target}</td>
               <td className="sub">{e.detail ? Object.entries(e.detail).map(([k, v]) => `${k}: ${shortName(v) || v}`).join(", ") : ""}</td>
             </tr>
           ))}
-          {data && data.events.length === 0 && <tr><td colSpan={5} className="empty">Nothing recorded{q || category ? " for that search" : " yet"}.</td></tr>}
+          {data && data.events.length === 0 && <tr><td colSpan={dirs && dirs.length > 1 ? 6 : 5} className="empty">Nothing recorded{q || category || directory ? " for that search" : " yet"}.</td></tr>}
         </tbody>
       </table>
       <div className="pager">

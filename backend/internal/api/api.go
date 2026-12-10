@@ -218,16 +218,16 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/admin/mail/reminders", s.admin((*Server).remindersRunNow))
 	mux.HandleFunc("POST /api/admin/settings/check", s.admin((*Server).checkSettings))
 	mux.HandleFunc("POST /api/admin/settings/containers", s.admin((*Server).createContainer))
-	mux.HandleFunc("GET /api/admin/server/config", s.serverAdmin((*Server).serverGet))
-	mux.HandleFunc("POST /api/admin/server/preview", s.serverAdmin((*Server).serverPreview))
-	mux.HandleFunc("POST /api/admin/server/apply", s.serverAdmin((*Server).serverApply))
-	mux.HandleFunc("GET /api/admin/overlays", s.serverAdmin((*Server).overlaysGet))
+	mux.HandleFunc("GET /api/admin/server/config", s.serverAdminFor((*Server).serverGet))
+	mux.HandleFunc("POST /api/admin/server/preview", s.serverAdminFor((*Server).serverPreview))
+	mux.HandleFunc("POST /api/admin/server/apply", s.serverAdminFor((*Server).serverApply))
+	mux.HandleFunc("GET /api/admin/overlays", s.serverAdminFor((*Server).overlaysGet))
 	mux.HandleFunc("POST /api/admin/overlays/unlock", s.serverAdmin((*Server).overlaysUnlock))
 	mux.HandleFunc("POST /api/admin/overlays/lock", s.serverAdmin((*Server).overlaysLock))
-	mux.HandleFunc("POST /api/admin/overlays/preview", s.serverAdmin((*Server).overlaysPreview))
-	mux.HandleFunc("POST /api/admin/overlays/apply", s.serverAdmin((*Server).overlaysApply))
-	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.serverAdmin((*Server).overlaysRefreshMemberOf))
-	mux.HandleFunc("GET /api/admin/overlays/backup", s.serverAdmin((*Server).overlaysBackup))
+	mux.HandleFunc("POST /api/admin/overlays/preview", s.serverAdminFor((*Server).overlaysPreview))
+	mux.HandleFunc("POST /api/admin/overlays/apply", s.serverAdminFor((*Server).overlaysApply))
+	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.serverAdminFor((*Server).overlaysRefreshMemberOf))
+	mux.HandleFunc("GET /api/admin/overlays/backup", s.serverAdminFor((*Server).overlaysBackup))
 	mux.HandleFunc("PUT /api/admin/settings", s.admin((*Server).putSettings))
 	mux.HandleFunc("PUT /api/admin/settings/fields", s.admin((*Server).putFieldPolicy))
 
@@ -307,6 +307,22 @@ func (s *Server) serverAdmin(h handler) http.HandlerFunc {
 	})
 }
 
+// serverAdminFor is serverAdmin for the Server page's calls on a database: they work on the directory the person is
+// signed in to, or on another one when they name it (?directory=<id>), so a server administrator can look after every
+// directory's ACLs, indexes and features from one place.
+func (s *Server) serverAdminFor(h handler) http.HandlerFunc {
+	return s.serverAdmin(func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
+		if id := strings.TrimSpace(r.URL.Query().Get("directory")); id != "" {
+			if _, ok := s.store.View(id); !ok {
+				fail(w, http.StatusBadRequest, "There is no such directory.")
+				return
+			}
+			s = s.scope(id)
+		}
+		h(s, w, r, sess)
+	})
+}
+
 // directoriesList is what the sign-in page needs to offer a choice. With one directory (every 2.x
 // install) the list is empty and the page shows no picker. Only names are given, never suffixes.
 func (s *Server) directoriesList(w http.ResponseWriter, _ *http.Request) {
@@ -351,14 +367,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	// Failed attempts are counted per directory: the same name in another directory is another account.
 	ipKey, userKey := "ip:"+clientIP(r), "user:"+dirID+":"+strings.ToLower(in.Username)
 	if s.limit.blocked(ipKey, userKey) {
-		audit(nil, "login.blocked", in.Username, "ip", clientIP(r))
+		auditIn(dirID, nil, "login.blocked", in.Username, "ip", clientIP(r))
 		w.Header().Set("Retry-After", "600")
 		fail(w, http.StatusTooManyRequests, "Too many failed sign-in attempts. Wait a few minutes and try again.")
 		return
 	}
 	failed := func() {
 		s.limit.fail(ipKey, userKey)
-		audit(nil, "login.failed", in.Username, "ip", clientIP(r)) // the username typed, never the password
+		auditIn(dirID, nil, "login.failed", in.Username, "ip", clientIP(r)) // the username typed, never the password
 		fail(w, http.StatusUnauthorized, loginFailed)
 	}
 

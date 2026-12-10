@@ -167,7 +167,7 @@ func overlayNotes(id string, vals map[string]string, ctx overlays.Context) []str
 func (s *Server) overlaysGet(w http.ResponseWriter, _ *http.Request, sess *session.Session) {
 	ctx := s.overlayContext()
 	defs := overlays.Catalog(ctx)
-	out := map[string]any{"unlocked": false, "suffix": ctx.Suffix}
+	out := map[string]any{"unlocked": false, "suffix": ctx.Suffix, "directory": s.directoryNote()}
 	views := make([]overlayView, len(defs))
 	for i, d := range defs {
 		views[i] = overlayView{Def: d, Values: map[string]string{}}
@@ -359,7 +359,7 @@ func (s *Server) overlaysPreview(w http.ResponseWriter, r *http.Request, sess *s
 		plan.Warnings = []string{} // always a list: the UI iterates over it
 	}
 	resp := map[string]any{
-		"summary": plan.Summary, "warnings": plan.Warnings, "unlocked": unlocked,
+		"summary": s.nameDirectoryIn(plan.Summary), "warnings": plan.Warnings, "unlocked": unlocked,
 		"ldif": plan.LDIF("config"), "dataLDIF": plan.LDIF("data"),
 		"commands": map[string]string{},
 	}
@@ -371,6 +371,7 @@ func (s *Server) overlaysPreview(w http.ResponseWriter, r *http.Request, sess *s
 		cmds["data"] = "ldapmodify -x -H ldap://localhost -D " + shellQuote("<your directory manager DN>") + " -W -f dapper-directory-change.ldif"
 	}
 	resp["commands"] = cmds
+	resp["directory"] = s.directoryNote()
 	writeJSON(w, resp)
 }
 
@@ -423,7 +424,7 @@ func (s *Server) overlaysApply(w http.ResponseWriter, r *http.Request, sess *ses
 			conn = svc
 		}
 		if err := applyOp(conn, op); err != nil {
-			audit(sess, "overlays.failed", req.Overlay, "action", req.Action, "step", fmt.Sprint(done+1))
+			audit(sess, "overlays.failed", req.Overlay, "directory", s.directoryNote()["name"], "action", req.Action, "step", fmt.Sprint(done+1))
 			code, msg := friendlyOverlayError(err, req.Overlay)
 			writeJSONStatus(w, code, map[string]any{
 				"error":  fmt.Sprintf("%s %d of %d steps were completed before this. A copy of the previous configuration is saved as %s.", msg, done, len(plan.Ops), backup),
@@ -446,8 +447,8 @@ func (s *Server) overlaysApply(w http.ResponseWriter, r *http.Request, sess *ses
 		}
 		s.setPolicyDN(pdn)
 	}
-	audit(sess, "overlays."+req.Action, req.Overlay)
-	writeJSON(w, map[string]any{"ok": true, "backup": backup, "refreshedGroups": refreshed})
+	audit(sess, "overlays."+req.Action, req.Overlay, "directory", s.directoryNote()["name"])
+	writeJSON(w, map[string]any{"ok": true, "backup": backup, "refreshedGroups": refreshed, "directory": s.directoryNote()})
 }
 
 func applyOp(c *ldapclient.Client, op overlays.Op) error {
@@ -596,7 +597,7 @@ func (s *Server) overlaysRefreshMemberOf(w http.ResponseWriter, r *http.Request,
 	}
 	var n int
 	if s.withSvc(w, func(c *ldapclient.Client) (err error) { n, err = s.refreshMemberOf(c); return }) {
-		audit(sess, "overlays.memberof.refresh", fmt.Sprint(n, " groups"))
+		audit(sess, "overlays.memberof.refresh", fmt.Sprint(n, " groups"), "directory", s.directoryNote()["name"])
 		writeJSON(w, map[string]int{"refreshedGroups": n})
 	}
 }
@@ -613,4 +614,26 @@ func (s *Server) setPolicyDN(dn string) {
 	if err := s.store.Save(&next); err != nil {
 		log.Printf("couldn't record the password policy location: %v", err)
 	}
+}
+
+// directoryNote names the directory a Server page call worked on, so previews and results always say which one.
+func (s *Server) directoryNote() map[string]string {
+	cfg := s.c()
+	name := cfg.Suffix()
+	for _, d := range s.store.Directories() {
+		if d.ID == cfg.Dir {
+			name = d.Name
+		}
+	}
+	return map[string]string{"id": cfg.Dir, "name": name, "suffix": cfg.Suffix()}
+}
+
+// nameDirectoryIn puts the directory first in a preview's summary when the server has more than one, so a change can
+// never be approved without seeing which directory it is for.
+func (s *Server) nameDirectoryIn(summary []string) []string {
+	if len(s.store.Directories()) < 2 {
+		return summary
+	}
+	n := s.directoryNote()
+	return append([]string{"This changes the directory “" + n["name"] + "” (" + n["suffix"] + ") only. Other directories are not touched."}, summary...)
 }
