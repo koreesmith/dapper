@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, ConnectInfo, OverlayParam, OverlayPreview, OverlayState, OverlayView } from "./api";
+import { api, ApiError, DirectoryRow, setServerDirectory, ConnectInfo, OverlayParam, OverlayPreview, OverlayState, OverlayView } from "./api";
 import { Modal, Notice } from "./ui";
 import { ServerSettings } from "./ServerSettings";
 import { ConnectHelp } from "./Connect";
@@ -32,6 +32,12 @@ export function Server() {
   const [dialog, setDialog] = useState<{ o: OverlayView; action: "enable" | "update" | "disable" } | null>(null);
   const [done, setDone] = useState<{ text: string; backup?: string } | null>(null);
 
+  // With several directories, the features, indexes and access rules below belong to one directory's database.
+  const [dirs, setDirs] = useState<DirectoryRow[]>([]);
+  const [chosen, setChosen] = useState("");
+  useEffect(() => { api.adminDirectories().then((r) => setDirs(r.directories)).catch(() => {}); return () => setServerDirectory(""); }, []);
+  const switchTo = (id: string) => { setServerDirectory(id); setChosen(id); setState(null); setDone(null); setErr(""); };
+
   const [connect, setConnect] = useState<ConnectInfo | null>(null);
   useEffect(() => {
     api.connectInfo().then((c) => {
@@ -42,7 +48,7 @@ export function Server() {
 
   const load = () => api.overlays().then((d) => { setState(d); if (d.unlockError) setErr(d.unlockError); })
     .catch((x) => setErr((x as Error).message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => { load(); }, [chosen]);
 
   if (!state) return <div className="page">{err ? <Notice kind="error">{err}</Notice> : "Loading…"}</div>;
 
@@ -61,6 +67,16 @@ export function Server() {
           <p className="sub">What Linux servers and applications need to use this directory server.</p>
           <ConnectHelp host={connect.host} suffix={connect.suffix} certificate={connect.certificate} cert={connect.cert} ldapPort={connect.ldapPort} ldapsPort={connect.ldapsPort} />
         </details>
+      )}
+      {dirs.length > 1 && (
+        <div className="panel">
+          <label>Directory to configure
+            <select value={chosen || dirs.find((d) => d.current)?.id || ""} onChange={(e) => switchTo(e.target.value)}>
+              {dirs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+            </select>
+          </label>
+          <p className="sub">The features, indexes and access rules below belong to one directory's database. Every preview names the directory it will change, and no other directory is touched.{state.directory && <> Working on <strong>{state.directory.name}</strong> ({state.directory.suffix}).</>}</p>
+        </div>
       )}
       <Backups unlocked={state.unlocked} />
       {done && <Notice kind="ok">{done.text}{done.backup && <> A copy of the previous configuration was saved (<a href={`/api/admin/overlays/backup?name=${encodeURIComponent(done.backup)}`}>download {done.backup}</a>).</>}</Notice>}
@@ -121,7 +137,7 @@ export function Server() {
         </div>
       ))}
 
-      {state.unlocked && <ServerSettings onDone={(text, backup) => { setDone({ text, backup }); window.scrollTo({ top: 0 }); }} />}
+      {state.unlocked && <ServerSettings key={chosen} onDone={(text, backup) => { setDone({ text, backup }); window.scrollTo({ top: 0 }); }} />}
 
       {dialog && (
         <OverlayDialog state={state} o={dialog.o} action={dialog.action} onClose={() => setDialog(null)}

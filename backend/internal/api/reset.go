@@ -52,7 +52,7 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 	// Every request counts, found or not, so the limits can't be used to tell accounts apart.
 	ipKey, userKey := "ip:forgot:"+clientIP(r), "forgot:"+dirID+":"+strings.ToLower(who)
 	if s.limit.blocked(ipKey) {
-		audit(nil, "password.forgot.blocked", who, "ip", clientIP(r))
+		auditIn(map[bool]string{true: dirID}[known], nil, "password.forgot.blocked", who, "ip", clientIP(r))
 		w.Header().Set("Retry-After", "600")
 		fail(w, http.StatusTooManyRequests, "Too many requests. Wait a few minutes and try again.")
 		return
@@ -62,7 +62,7 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	writeJSON(w, map[string]string{"message": forgotAnswer})
 	if skip {
-		audit(nil, "password.forgot.blocked", who, "ip", ip)
+		auditIn(map[bool]string{true: dirID}[known], nil, "password.forgot.blocked", who, "ip", ip)
 		return
 	}
 	if !known {
@@ -83,16 +83,16 @@ func (s *Server) sendResetLink(who, ip string) {
 	defer svc.Close()
 	dn, err := svc.FindUserDN(cfg.Users.BaseDN, cfg.Users.LoginAttributes, who)
 	if err != nil || s.isSuspendedDN(dn) {
-		audit(nil, "password.forgot", who, "ip", ip, "result", "no such account")
+		auditIn(s.c().Dir, nil, "password.forgot", who, "ip", ip, "result", "no such account")
 		return
 	}
 	e, err := svc.GetAttrs(dn, []string{"mail", "uid", "givenName", "pwdAccountLockedTime"})
 	if err == nil && len(e.Values("pwdAccountLockedTime")) > 0 { // suspended by locking
-		audit(nil, "password.forgot", dn, "ip", ip, "result", "account suspended")
+		auditIn(s.c().Dir, nil, "password.forgot", dn, "ip", ip, "result", "account suspended")
 		return
 	}
 	if err != nil || len(e.Values("mail")) == 0 || strings.TrimSpace(e.Values("mail")[0]) == "" {
-		audit(nil, "password.forgot", dn, "ip", ip, "result", "no email address on file")
+		auditIn(s.c().Dir, nil, "password.forgot", dn, "ip", ip, "result", "no email address on file")
 		return
 	}
 	to := strings.TrimSpace(e.Values("mail")[0])
@@ -111,10 +111,10 @@ func (s *Server) sendResetLink(who, ip string) {
 	if err != nil {
 		s.resets.Revoke(dn)
 		log.Printf("password reset: sending to %s failed: %v", to, err)
-		audit(nil, "password.forgot", dn, "ip", ip, "result", "email failed")
+		auditIn(s.c().Dir, nil, "password.forgot", dn, "ip", ip, "result", "email failed")
 		return
 	}
-	audit(nil, "password.forgot", dn, "ip", ip, "result", "link sent")
+	auditIn(s.c().Dir, nil, "password.forgot", dn, "ip", ip, "result", "link sent")
 }
 
 // siteName is how the emails name Dapper: the sender name the administrator chose.
@@ -227,7 +227,7 @@ func (s *Server) resetPasswordByLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.sessions.RevokeFor(dn, "") // whoever was signed in as them (perhaps the reason for the reset) is signed out
-	audit(nil, "password.reset", dn, "ip", clientIP(r))
+	auditIn(s.c().Dir, nil, "password.reset", dn, "ip", clientIP(r))
 	s.notifyPasswordChanged(dn, "You chose a new password with the link we emailed you.")
 	writeJSON(w, map[string]string{"status": "ok"})
 }

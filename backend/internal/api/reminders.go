@@ -179,7 +179,7 @@ func (s *Server) sendDueReminders(now time.Time, st *reminders.State) (int, erro
 				log.Printf("password expiry reminders: couldn't remember what was sent: %v", err)
 			}
 			sent++
-			audit(nil, "reminder.sent", e.DN, "days", fmt.Sprint(reminders.DaysLeft(now, expiry)))
+			auditIn(s.c().Dir, nil, "reminder.sent", e.DN, "days", fmt.Sprint(reminders.DaysLeft(now, expiry)))
 		}
 	}
 	st.Forget(now)

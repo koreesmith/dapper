@@ -127,6 +127,30 @@ var auditLog *auditrec.Log
 
 // audit records one action: a line in the log and an entry on the Activity page. Never pass secrets.
 func audit(sess *session.Session, action, target string, kv ...string) {
+	dir := ""
+	if sess != nil {
+		dir = sess.Dir
+	}
+	auditIn(dir, sess, action, target, kv...)
+}
+
+// serverWideAction says whether an action concerns the whole server rather than one directory, so its record is
+// kept for server administrators only.
+func serverWideAction(action string) bool {
+	for _, p := range []string{"directory.", "directories.", "backup.", "mail.update", "mail.test", "settings.ca.", "server.", "server-admins.", "overlays.", "migration.", "setup."} {
+		if strings.HasPrefix(action, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// auditIn records an event in a named directory. A server-wide action is recorded as such whatever directory the
+// administrator was signed in to; so is anything that can't name a directory (a sign-in to one that doesn't exist).
+func auditIn(dir string, sess *session.Session, action, target string, kv ...string) {
+	if serverWideAction(action) || dir == "" && sess == nil {
+		dir = auditrec.ServerWide
+	}
 	actor := "-"
 	if sess != nil {
 		actor = sess.DN
@@ -141,7 +165,7 @@ func audit(sess *session.Session, action, target string, kv ...string) {
 	if len(detail) == 0 {
 		detail = nil
 	}
-	auditLog.Add(auditrec.Event{Actor: actor, Action: action, Target: target, Detail: detail})
+	auditLog.Add(auditrec.Event{Actor: actor, Action: action, Target: target, Detail: detail, Directory: dir})
 }
 
 // ---- login rate limiting ----

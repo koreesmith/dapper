@@ -34,6 +34,20 @@ the public endpoint says only that a name is needed. With one directory nothing 
 name of their directory when you hide the list. Note that a wrong name is still answered a little faster than a wrong
 password, as before, so the list is kept private from casual visitors, not from someone who measures response times.
 
+## What belongs to which directory
+
+- **Activity.** Every record carries its directory. An administrator sees only their own directory's records (and the
+  download follows the same rule). A server administrator sees everything, and can filter by directory or by the server's
+  own events (adding or removing a directory, backups, email, certificates, the server configuration, migration). Records
+  made before 3.0 belong to the first directory, which is the only one that existed.
+- **Service accounts** are created in the directory you are signed in to, under that directory's `ou=services`. Letting
+  service accounts read the directory adds a clause to that directory's database only.
+- **The Server page** (features such as memberOf and password rules, indexes, access rules, certificates) works on one
+  directory's database. A server administrator picks which under **Directory to configure**; every preview begins with
+  the directory it will change, and no other directory is touched.
+- **Password reset links and expiry reminders** follow the account: a link finds the directory its account is in, and
+  reminders run, and are recorded, per directory.
+
 ## Adding a directory
 
 **Directories, Add a directory** works only on a server Dapper runs, and needs the server settings unlocked on the Server
