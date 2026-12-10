@@ -18,41 +18,66 @@ import (
 // 1 days before their password expires. A check runs a minute after start and then every six hours; what was already
 // sent is remembered (in the data directory), so nobody gets the same reminder twice.
 
-// reminderRun is what the last check did, shown on the Email page.
+// reminderRun is what the last check of one directory did, shown on the Email page.
 type reminderRun struct {
 	mu      sync.Mutex
-	state   *reminders.State
 	lastRun time.Time
 	sent    int
 	err     string
 	busy    bool
 }
 
-func (r *reminderRun) store(dataDir string) *reminders.State {
-	if r.state == nil {
-		r.state = reminders.Open(dataDir)
+// remindRuns holds a reminderRun for each directory and the record of what was sent. People are
+// recorded by their full name, which is unique to one directory, so one record serves them all.
+type remindRuns struct {
+	mu    sync.Mutex
+	state *reminders.State
+	byDir map[string]*reminderRun
+}
+
+func (rr *remindRuns) run(dir string) *reminderRun {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	if rr.byDir == nil {
+		rr.byDir = map[string]*reminderRun{}
 	}
-	return r.state
+	if rr.byDir[dir] == nil {
+		rr.byDir[dir] = &reminderRun{}
+	}
+	return rr.byDir[dir]
+}
+
+func (rr *remindRuns) store(dataDir string) *reminders.State {
+	rr.mu.Lock()
+	defer rr.mu.Unlock()
+	if rr.state == nil {
+		rr.state = reminders.Open(dataDir)
+	}
+	return rr.state
 }
 
 func (s *Server) reminderStatus() map[string]any {
-	s.remind.mu.Lock()
-	defer s.remind.mu.Unlock()
+	run := s.remind.run(s.c().Dir)
+	run.mu.Lock()
+	defer run.mu.Unlock()
 	out := map[string]any{"rulesOn": s.c().Password.PolicyDN != "", "days": reminders.Days}
-	if !s.remind.lastRun.IsZero() {
-		out["lastRun"] = s.remind.lastRun.UTC().Format(time.RFC3339)
-		out["lastSent"] = s.remind.sent
-		out["lastError"] = s.remind.err
+	if !run.lastRun.IsZero() {
+		out["lastRun"] = run.lastRun.UTC().Format(time.RFC3339)
+		out["lastSent"] = run.sent
+		out["lastError"] = run.err
 	}
 	return out
 }
 
+// reminderLoop checks every directory every six hours.
 func (s *Server) reminderLoop() {
 	time.Sleep(time.Minute)
 	for {
 		if s.c().Mail.Enabled && !s.c().Mail.NoReminders {
-			if _, err := s.checkExpiry(time.Now()); err != nil {
-				log.Printf("password expiry reminders: %v", err)
+			for _, d := range s.store.Directories() {
+				if _, err := s.scope(d.ID).checkExpiry(time.Now()); err != nil {
+					log.Printf("password expiry reminders (%s): %v", d.Name, err)
+				}
 			}
 		}
 		time.Sleep(6 * time.Hour)
@@ -80,24 +105,25 @@ func (s *Server) remindersRunNow(w http.ResponseWriter, _ *http.Request, sess *s
 
 // checkExpiry sends every reminder that is due now and returns how many it sent.
 func (s *Server) checkExpiry(now time.Time) (int, error) {
-	s.remind.mu.Lock()
-	if s.remind.busy {
-		s.remind.mu.Unlock()
+	run := s.remind.run(s.c().Dir)
+	run.mu.Lock()
+	if run.busy {
+		run.mu.Unlock()
 		return 0, fmt.Errorf("a check is already running")
 	}
-	s.remind.busy = true
+	run.busy = true
+	run.mu.Unlock()
 	st := s.remind.store(s.c().DataDir)
-	s.remind.mu.Unlock()
 
 	sent, err := s.sendDueReminders(now, st)
 
-	s.remind.mu.Lock()
-	s.remind.busy = false
-	s.remind.lastRun, s.remind.sent, s.remind.err = now, sent, ""
+	run.mu.Lock()
+	run.busy = false
+	run.lastRun, run.sent, run.err = now, sent, ""
 	if err != nil {
-		s.remind.err = err.Error()
+		run.err = err.Error()
 	}
-	s.remind.mu.Unlock()
+	run.mu.Unlock()
 	return sent, err
 }
 

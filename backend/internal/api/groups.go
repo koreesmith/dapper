@@ -551,7 +551,7 @@ func (s *Server) deleteGroup(w http.ResponseWriter, r *http.Request, sess *sessi
 
 // changeMember adds or removes one account in a group of either kind.
 func (s *Server) changeMember(add bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	return func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
 		gdn, err := s.groupDN(r.URL.Query().Get("dn"))
 		if err != nil {
 			failLDAP(w, err)

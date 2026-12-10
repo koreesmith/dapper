@@ -17,7 +17,9 @@ type Session struct {
 	ID      string
 	DN      string
 	IsAdmin bool
-	Conn    *ldapclient.Client
+	// Dir is the directory this person signed in to. Every request the session makes is limited to it.
+	Dir  string
+	Conn *ldapclient.Client
 
 	created time.Time
 	last    time.Time
@@ -78,13 +80,13 @@ func NewStore(idle, maxAge time.Duration) *Store {
 	return s
 }
 
-func (s *Store) Create(dn string, admin bool, conn *ldapclient.Client) *Session {
+func (s *Store) Create(dn string, admin bool, dir string, conn *ldapclient.Client) *Session {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		panic(err) // no entropy: refuse to run rather than issue weak IDs
 	}
 	now := time.Now()
-	sess := &Session{ID: hex.EncodeToString(b), DN: dn, IsAdmin: admin, Conn: conn, created: now, last: now}
+	sess := &Session{ID: hex.EncodeToString(b), DN: dn, IsAdmin: admin, Dir: dir, Conn: conn, created: now, last: now}
 	s.mu.Lock()
 	s.sessions[sess.ID] = sess
 	s.mu.Unlock()

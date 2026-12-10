@@ -203,6 +203,9 @@ func (c *Config) WithDefaults() {
 
 // Validate checks values that have limits.
 func (c *Config) Validate() error {
+	if err := validateDirectories(c.Directories); err != nil {
+		return err
+	}
 	if c.Password.MinLength < 1 || c.Password.MinLength > 128 {
 		return errors.New("the minimum password length must be between 1 and 128")
 	}
@@ -248,7 +251,11 @@ type Store struct {
 }
 
 // Static wraps an already-built config (used by tests).
-func Static(c *Config) *Store { c.WithDefaults(); return &Store{cfg: c, locked: map[string]bool{}} }
+func Static(c *Config) *Store {
+	c.WithDefaults()
+	c.ensureDirectory()
+	return &Store{cfg: c, locked: map[string]bool{}}
+}
 
 // Open loads optional YAML, then UI-saved settings, then environment overrides.
 // A missing or incomplete configuration is not an error: Dapper starts in setup mode.
@@ -292,6 +299,7 @@ func Open(yamlPath string) (*Store, error) {
 	if len(c.Directories) > 0 {
 		c.Directories = c.syncDirectory()
 	}
+	c.ensureDirectory()
 	s.cfg = c
 	return s, nil
 }
@@ -405,15 +413,15 @@ func (s *Store) Save(cfg *Config) error {
 	if m := cfg.Missing(); len(m) > 0 {
 		return fmt.Errorf("missing required settings: %s", strings.Join(m, ", "))
 	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
 	// The flat fields describe one directory; write them back into the list, then keep the live
 	// configuration as the view of the first directory.
 	c := *cfg
 	c.Directories = c.syncDirectory()
 	if c.Dir == "" {
 		c.Dir = c.Directories[0].ID
+	}
+	if err := c.Validate(); err != nil {
+		return err
 	}
 	if s.path != "" {
 		b, err := yaml.Marshal(forFile(&c))

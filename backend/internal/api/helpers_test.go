@@ -108,7 +108,7 @@ func newTestServer(t *testing.T) *Server {
 	}
 	cfg := &config.Config{}
 	cfg.Password.MinLength = 8
-	return &Server{store: config.Static(cfg), policy: pol}
+	return &Server{core: &core{store: config.Static(cfg), policy: pol}}
 }
 
 func entryOf(attrs map[string][]string) *ldapclient.Entry {

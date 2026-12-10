@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "./api";
 import { go } from "./router";
 import { ThemePicker } from "./ThemePicker";
+import { DirectoryField, useDirectories } from "./Directories";
 
 const Back = () => <a href="#/" onClick={() => go("/")}>Back to sign in</a>;
 
@@ -11,12 +12,13 @@ export function ForgotPassword() {
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
+  const dirs = useDirectories();
   return (
     <>
       <div className="corner"><ThemePicker /></div>
       <form className="card" onSubmit={async (e) => {
         e.preventDefault(); setBusy(true); setErr("");
-        try { setDone((await api.forgotPassword(who)).message); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+        try { setDone((await api.forgotPassword(who, dirs.id || undefined)).message); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
       }}>
         <h1>Forgot your password?</h1>
         {done ? (
@@ -27,6 +29,7 @@ export function ForgotPassword() {
         ) : (
           <>
             <p className="sub">Enter your username or email address. If we can reach you by email, we'll send a link to choose a new password.</p>
+            <DirectoryField {...dirs} />
             <label>Username or email
               <input autoFocus autoComplete="username" value={who} onChange={(e) => setWho(e.target.value)} />
             </label>

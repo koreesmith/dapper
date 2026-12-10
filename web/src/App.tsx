@@ -17,6 +17,7 @@ import { ServiceAccounts } from "./ServiceAccounts";
 import { Email } from "./Email";
 import { Setup } from "./Setup";
 import { ForgotPassword, ResetPassword } from "./ForgotPassword";
+import { DirectoryField, useDirectories } from "./Directories";
 import { go, useRoute } from "./router";
 
 export function App() {
@@ -61,6 +62,7 @@ function Login({ onSignedIn, ended }: { onSignedIn: (m: Me) => void; ended?: boo
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [canReset, setCanReset] = useState(false);
+  const dirs = useDirectories();
   useEffect(() => { api.forgotStatus().then((r) => setCanReset(r.enabled)).catch(() => {}); }, []);
 
   return (
@@ -69,12 +71,13 @@ function Login({ onSignedIn, ended }: { onSignedIn: (m: Me) => void; ended?: boo
       <form className="card" onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true); setErr("");
-        try { onSignedIn(await api.login(username, password)); }
+        try { onSignedIn(await api.login(username, password, dirs.id || undefined)); }
         catch (x) { setErr((x as Error).message); }
         finally { setBusy(false); }
       }}>
         <h1>Dapper</h1>
         {ended && <p className="notice" role="status">Your session has ended. Please sign in again.</p>}
+        <DirectoryField {...dirs} />
         <label>Username or email
           <input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} />
         </label>
@@ -150,7 +153,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
         </nav>
         <span className="spacer" />
         <ThemePicker />
-        <span>{me.name}{me.isAdmin ? " (admin)" : ""}</span>
+        <span>{me.name}{me.isAdmin ? " (admin)" : ""}{(me.features.directories ?? 1) > 1 && me.directory ? ` · ${me.directory.name}` : ""}</span>
         <button onClick={onSignOut}>Sign out</button>
       </header>
       <div className="content">{view}</div>

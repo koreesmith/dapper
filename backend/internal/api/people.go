@@ -525,7 +525,7 @@ func (s *Server) suspendPerson(c *ldapclient.Client, sess *session.Session, dn s
 }
 
 func (s *Server) setSuspended(suspend bool) handler {
-	return func(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	return func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
 		dn, err := s.userDN(r.URL.Query().Get("dn"))
 		if err != nil {
 			failLDAP(w, err)
