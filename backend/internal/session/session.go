@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
@@ -17,6 +18,7 @@ type Session struct {
 	ID      string
 	DN      string
 	IsAdmin bool
+	server  atomic.Bool // a server administrator (see config.ServerAdmins); such a person is also an administrator
 	// Dir is the directory this person signed in to. Every request the session makes is limited to it.
 	Dir  string
 	Conn *ldapclient.Client
@@ -188,4 +190,22 @@ func (s *Store) RevokeDirectory(dir string) int {
 		}
 	}
 	return n
+}
+
+// IsServer says whether this is a server administrator's session.
+func (s *Session) IsServer() bool { return s.server.Load() }
+
+// SetServer marks or unmarks the session as a server administrator's.
+func (s *Session) SetServer(v bool) { s.server.Store(v) }
+
+// DemoteServerAdmins takes server administrator access away from every session except one (the person who changed who
+// the server administrators are). Others get it back at their next sign-in if they still qualify.
+func (s *Store) DemoteServerAdmins(except string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, sess := range s.sessions {
+		if id != except {
+			sess.SetServer(false)
+		}
+	}
 }

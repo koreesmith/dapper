@@ -433,3 +433,73 @@ func (s *Server) directoryRemove(w http.ResponseWriter, r *http.Request, sess *s
 	audit(sess, "directory.remove", d.Suffix, "id", d.ID, "sessionsEnded", fmt.Sprint(ended))
 	writeJSON(w, map[string]any{"ok": true, "note": note})
 }
+
+// ---- who the server administrators are ----
+
+func (s *Server) serverAdminsGet(w http.ResponseWriter, _ *http.Request, _ *session.Session) {
+	dir, group := s.store.ServerAdminGroup()
+	set := s.store.Get().ServerAdmins
+	writeJSON(w, map[string]any{"directory": dir, "groupDN": group, "isDefault": set.Directory == "" || set.GroupDN == "", "directories": s.directoryRows("")})
+}
+
+func (s *Server) directoryRows(current string) []map[string]any {
+	rows := []map[string]any{}
+	for _, d := range s.store.Directories() {
+		rows = append(rows, map[string]any{"id": d.ID, "name": d.Name, "suffix": d.Suffix, "current": d.ID == current})
+	}
+	return rows
+}
+
+// serverAdminsPut designates the group whose members are server administrators. The person making the change must
+// still be one afterwards, so it can't be used to lock everyone out; everyone else's server access ends until they
+// sign in again.
+func (s *Server) serverAdminsPut(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	var in struct{ Directory, GroupDN string }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, "Invalid request.")
+		return
+	}
+	in.GroupDN = strings.TrimSpace(in.GroupDN)
+	view, ok := s.store.View(in.Directory)
+	if !ok || in.GroupDN == "" {
+		fail(w, http.StatusBadRequest, "Choose a directory and a group in it.")
+		return
+	}
+	if in.Directory != sess.Dir {
+		fail(w, http.StatusBadRequest, "You are signed in to a different directory, so you would lose server administrator access yourself. Sign in to that directory and make the change there.")
+		return
+	}
+	s.dirMu.Lock()
+	defer s.dirMu.Unlock()
+	svc, err := dialSvc(view)
+	if err != nil {
+		fail(w, http.StatusBadGateway, "Couldn't reach the directory: "+err.Error()+".")
+		return
+	}
+	defer svc.Close()
+	exists, err := svc.Exists(in.GroupDN)
+	if err != nil {
+		failLDAP(w, err)
+		return
+	}
+	if !exists || !config.WithinOrEqual(view.Suffix(), in.GroupDN) {
+		fail(w, http.StatusBadRequest, "That group doesn't exist in the directory.")
+		return
+	}
+	member, err := svc.IsMember(in.GroupDN, sess.DN)
+	if err != nil {
+		failLDAP(w, err)
+		return
+	}
+	if !member && !strings.EqualFold(in.GroupDN, view.Admin.GroupDN) {
+		fail(w, http.StatusBadRequest, "You are not a member of that group, so you would lose server administrator access yourself. Add yourself to it first.")
+		return
+	}
+	if err := s.store.SetServerAdmins(in.Directory, in.GroupDN); err != nil {
+		fail(w, http.StatusBadRequest, capitalize(err.Error())+".")
+		return
+	}
+	s.sessions.DemoteServerAdmins(sess.ID)
+	audit(sess, "server-admins.set", in.GroupDN, "directory", in.Directory)
+	writeJSON(w, map[string]bool{"ok": true})
+}

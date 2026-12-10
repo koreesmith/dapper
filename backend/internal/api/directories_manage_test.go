@@ -260,6 +260,9 @@ func TestRemovingADirectoryIsGuarded(t *testing.T) {
 
 func TestListingDirectories(t *testing.T) {
 	s := twoDirectories(t)
+	if err := s.store.SetServerAdmins("b", "cn=admins,ou=Group,dc=b,dc=com"); err != nil { // so that someone in b may ask
+		t.Fatal(err)
+	}
 	w := call(t, s, "b", "GET", "/api/admin/directories", "")
 	var out struct {
 		Enabled     bool

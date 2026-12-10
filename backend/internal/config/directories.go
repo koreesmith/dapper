@@ -108,11 +108,12 @@ func (c *Settings) syncDirectory() []Directory {
 
 // stored is the shape of settings.yaml. The pre-3.0 shape (one directory, written flat) is still read.
 type stored struct {
-	PreviousLDAP *LDAP       `yaml:"previousLDAP,omitempty"`
-	LDAP         storedLDAP  `yaml:"ldap"`
-	Directories  []Directory `yaml:"directories,omitempty"`
-	Session      Session     `yaml:"session"`
-	Mail         Mail        `yaml:"mail"`
+	PreviousLDAP *LDAP        `yaml:"previousLDAP,omitempty"`
+	LDAP         storedLDAP   `yaml:"ldap"`
+	Directories  []Directory  `yaml:"directories,omitempty"`
+	Session      Session      `yaml:"session"`
+	Mail         Mail         `yaml:"mail"`
+	ServerAdmins ServerAdmins `yaml:"serverAdmins,omitempty"`
 
 	// Read from pre-3.0 files only; never written.
 	Users    *Users    `yaml:"users,omitempty"`
@@ -141,6 +142,7 @@ func (s *stored) legacy() bool {
 // lifted reports whether it was one.
 func (s *stored) settings() (st Settings, lifted bool) {
 	st.PreviousLDAP = s.PreviousLDAP
+	st.ServerAdmins = s.ServerAdmins
 	st.LDAP = LDAP{URL: s.LDAP.URL, StartTLS: s.LDAP.StartTLS, SkipVerify: s.LDAP.SkipVerify,
 		PublicHost: s.LDAP.PublicHost, CAFile: s.LDAP.CAFile}
 	st.Session, st.Mail = s.Session, s.Mail
@@ -182,6 +184,7 @@ func forFile(cfg *Config) stored {
 		Directories:  cfg.Directories,
 		Session:      cfg.Session,
 		Mail:         cfg.Mail,
+		ServerAdmins: cfg.ServerAdmins,
 	}
 }
 
@@ -342,5 +345,31 @@ func (s *Store) Remove(id string) error {
 	c.Directories = keep
 	c.applyDirectory(keep[0]) // the live view is always the first directory
 	c.WithDefaults()
+	return s.saveList(&c)
+}
+
+// ServerAdminGroup is the group whose members are server administrators: the directory it is in, and its DN.
+func (s *Store) ServerAdminGroup() (dir, groupDN string) {
+	cur := s.Get()
+	if cur.ServerAdmins.Directory != "" && cur.ServerAdmins.GroupDN != "" {
+		return cur.ServerAdmins.Directory, cur.ServerAdmins.GroupDN
+	}
+	first, _ := s.View("")
+	if first == nil {
+		return "", ""
+	}
+	return first.Dir, first.Admin.GroupDN
+}
+
+// SetServerAdmins designates the server administrators' group. The directory must exist.
+func (s *Store) SetServerAdmins(dir, groupDN string) error {
+	if _, ok := s.View(dir); !ok {
+		return fmt.Errorf("there is no directory called %q", dir)
+	}
+	if strings.TrimSpace(groupDN) == "" {
+		return errors.New("name the group")
+	}
+	c := *s.Get()
+	c.ServerAdmins = ServerAdmins{Directory: dir, GroupDN: strings.TrimSpace(groupDN)}
 	return s.saveList(&c)
 }

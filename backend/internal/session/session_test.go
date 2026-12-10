@@ -36,3 +36,15 @@ func TestRevokeDirectoryEndsOnlyThatDirectorysSessions(t *testing.T) {
 		t.Fatal("only the sessions in directory two should have ended")
 	}
 }
+
+func TestDemoteServerAdminsKeepsOnlyTheActor(t *testing.T) {
+	st := NewStore(time.Hour, time.Hour)
+	a := st.Create("uid=a", true, "one", &ldapclient.Client{})
+	b := st.Create("uid=b", true, "one", &ldapclient.Client{})
+	a.SetServer(true)
+	b.SetServer(true)
+	st.DemoteServerAdmins(a.ID)
+	if !a.IsServer() || b.IsServer() {
+		t.Fatalf("actor keeps access, others lose it: %v %v", a.IsServer(), b.IsServer())
+	}
+}

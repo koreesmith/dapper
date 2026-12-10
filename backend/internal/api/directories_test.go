@@ -64,6 +64,9 @@ func call(t *testing.T, s *Server, dir, method, target, body string) *httptest.R
 	req.Header.Set("X-Requested-With", "dapper")
 	if dir != "-" {
 		sess := s.sessions.Create("uid=root,ou=People,"+map[string]string{"a": "dc=a,dc=com", "b": "dc=b,dc=com"}[dir], true, dir, &ldapclient.Client{})
+		// Server administrators sign in to the directory their group is in (here, the first).
+		srvDir, _ := s.store.ServerAdminGroup()
+		sess.SetServer(dir == srvDir)
 		req.AddCookie(&http.Cookie{Name: cookieName, Value: sess.ID})
 	}
 	w := httptest.NewRecorder()

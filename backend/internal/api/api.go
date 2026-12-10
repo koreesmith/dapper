@@ -183,48 +183,50 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/admin/group/members", s.admin(s.changeMember(true)))
 	mux.HandleFunc("DELETE /api/admin/group/members", s.admin(s.changeMember(false)))
 	mux.HandleFunc("GET /api/admin/settings", s.admin((*Server).getSettings))
-	mux.HandleFunc("GET /api/admin/ca", s.admin((*Server).caGet))
-	mux.HandleFunc("PUT /api/admin/ca", s.admin((*Server).caPut))
+	mux.HandleFunc("GET /api/admin/ca", s.serverAdmin((*Server).caGet))
+	mux.HandleFunc("PUT /api/admin/ca", s.serverAdmin((*Server).caPut))
 	mux.HandleFunc("GET /api/admin/connect", s.admin((*Server).connectGet))
-	mux.HandleFunc("GET /api/admin/migration", s.admin((*Server).migrationStatus))
-	mux.HandleFunc("POST /api/admin/migration/check", s.admin((*Server).migrationCheckHandler))
-	mux.HandleFunc("POST /api/admin/migration/copy", s.admin((*Server).migrationCopy))
-	mux.HandleFunc("POST /api/admin/migration/switch", s.admin((*Server).migrationSwitch))
-	mux.HandleFunc("POST /api/admin/migration/rollback", s.admin((*Server).migrationRollback))
-	mux.HandleFunc("POST /api/admin/migration/finish", s.admin((*Server).migrationFinish))
+	mux.HandleFunc("GET /api/admin/migration", s.serverAdmin((*Server).migrationStatus))
+	mux.HandleFunc("POST /api/admin/migration/check", s.serverAdmin((*Server).migrationCheckHandler))
+	mux.HandleFunc("POST /api/admin/migration/copy", s.serverAdmin((*Server).migrationCopy))
+	mux.HandleFunc("POST /api/admin/migration/switch", s.serverAdmin((*Server).migrationSwitch))
+	mux.HandleFunc("POST /api/admin/migration/rollback", s.serverAdmin((*Server).migrationRollback))
+	mux.HandleFunc("POST /api/admin/migration/finish", s.serverAdmin((*Server).migrationFinish))
 	mux.HandleFunc("GET /api/admin/service-accounts", s.admin((*Server).serviceAccountsList))
 	mux.HandleFunc("POST /api/admin/service-accounts", s.admin((*Server).serviceAccountCreate))
 	mux.HandleFunc("POST /api/admin/service-accounts/password", s.admin((*Server).serviceAccountPassword))
 	mux.HandleFunc("POST /api/admin/service-accounts/test", s.admin((*Server).serviceAccountTestHandler))
 	mux.HandleFunc("DELETE /api/admin/service-account", s.admin((*Server).serviceAccountDelete))
-	mux.HandleFunc("GET /api/admin/directories", s.admin((*Server).directoriesGet))
-	mux.HandleFunc("POST /api/admin/directories/preview", s.admin((*Server).directoryPreview))
-	mux.HandleFunc("POST /api/admin/directories", s.admin((*Server).directoryCreate))
-	mux.HandleFunc("GET /api/admin/directories/remove", s.admin((*Server).directoryRemovePreview))
-	mux.HandleFunc("DELETE /api/admin/directories", s.admin((*Server).directoryRemove))
-	mux.HandleFunc("POST /api/admin/directories/import/check", s.admin((*Server).importCheckHandler))
-	mux.HandleFunc("POST /api/admin/directories/import", s.admin((*Server).importStart))
-	mux.HandleFunc("GET /api/admin/directories/import", s.admin((*Server).importStatus))
-	mux.HandleFunc("DELETE /api/admin/directories/import", s.admin((*Server).importAck))
-	mux.HandleFunc("GET /api/admin/backups", s.admin((*Server).backupsGet))
-	mux.HandleFunc("POST /api/admin/backups", s.admin((*Server).backupsCreate))
-	mux.HandleFunc("GET /api/admin/backups/download", s.admin((*Server).backupsDownload))
-	mux.HandleFunc("GET /api/admin/mail", s.admin((*Server).mailGet))
-	mux.HandleFunc("PUT /api/admin/mail", s.admin((*Server).mailPut))
-	mux.HandleFunc("POST /api/admin/mail/test", s.admin((*Server).mailTest))
+	mux.HandleFunc("GET /api/admin/server-admins", s.serverAdmin((*Server).serverAdminsGet))
+	mux.HandleFunc("PUT /api/admin/server-admins", s.serverAdmin((*Server).serverAdminsPut))
+	mux.HandleFunc("GET /api/admin/directories", s.serverAdmin((*Server).directoriesGet))
+	mux.HandleFunc("POST /api/admin/directories/preview", s.serverAdmin((*Server).directoryPreview))
+	mux.HandleFunc("POST /api/admin/directories", s.serverAdmin((*Server).directoryCreate))
+	mux.HandleFunc("GET /api/admin/directories/remove", s.serverAdmin((*Server).directoryRemovePreview))
+	mux.HandleFunc("DELETE /api/admin/directories", s.serverAdmin((*Server).directoryRemove))
+	mux.HandleFunc("POST /api/admin/directories/import/check", s.serverAdmin((*Server).importCheckHandler))
+	mux.HandleFunc("POST /api/admin/directories/import", s.serverAdmin((*Server).importStart))
+	mux.HandleFunc("GET /api/admin/directories/import", s.serverAdmin((*Server).importStatus))
+	mux.HandleFunc("DELETE /api/admin/directories/import", s.serverAdmin((*Server).importAck))
+	mux.HandleFunc("GET /api/admin/backups", s.serverAdmin((*Server).backupsGet))
+	mux.HandleFunc("POST /api/admin/backups", s.serverAdmin((*Server).backupsCreate))
+	mux.HandleFunc("GET /api/admin/backups/download", s.serverAdmin((*Server).backupsDownload))
+	mux.HandleFunc("GET /api/admin/mail", s.serverAdmin((*Server).mailGet))
+	mux.HandleFunc("PUT /api/admin/mail", s.serverAdmin((*Server).mailPut))
+	mux.HandleFunc("POST /api/admin/mail/test", s.serverAdmin((*Server).mailTest))
 	mux.HandleFunc("POST /api/admin/mail/reminders", s.admin((*Server).remindersRunNow))
 	mux.HandleFunc("POST /api/admin/settings/check", s.admin((*Server).checkSettings))
 	mux.HandleFunc("POST /api/admin/settings/containers", s.admin((*Server).createContainer))
-	mux.HandleFunc("GET /api/admin/server/config", s.admin((*Server).serverGet))
-	mux.HandleFunc("POST /api/admin/server/preview", s.admin((*Server).serverPreview))
-	mux.HandleFunc("POST /api/admin/server/apply", s.admin((*Server).serverApply))
-	mux.HandleFunc("GET /api/admin/overlays", s.admin((*Server).overlaysGet))
-	mux.HandleFunc("POST /api/admin/overlays/unlock", s.admin((*Server).overlaysUnlock))
-	mux.HandleFunc("POST /api/admin/overlays/lock", s.admin((*Server).overlaysLock))
-	mux.HandleFunc("POST /api/admin/overlays/preview", s.admin((*Server).overlaysPreview))
-	mux.HandleFunc("POST /api/admin/overlays/apply", s.admin((*Server).overlaysApply))
-	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.admin((*Server).overlaysRefreshMemberOf))
-	mux.HandleFunc("GET /api/admin/overlays/backup", s.admin((*Server).overlaysBackup))
+	mux.HandleFunc("GET /api/admin/server/config", s.serverAdmin((*Server).serverGet))
+	mux.HandleFunc("POST /api/admin/server/preview", s.serverAdmin((*Server).serverPreview))
+	mux.HandleFunc("POST /api/admin/server/apply", s.serverAdmin((*Server).serverApply))
+	mux.HandleFunc("GET /api/admin/overlays", s.serverAdmin((*Server).overlaysGet))
+	mux.HandleFunc("POST /api/admin/overlays/unlock", s.serverAdmin((*Server).overlaysUnlock))
+	mux.HandleFunc("POST /api/admin/overlays/lock", s.serverAdmin((*Server).overlaysLock))
+	mux.HandleFunc("POST /api/admin/overlays/preview", s.serverAdmin((*Server).overlaysPreview))
+	mux.HandleFunc("POST /api/admin/overlays/apply", s.serverAdmin((*Server).overlaysApply))
+	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.serverAdmin((*Server).overlaysRefreshMemberOf))
+	mux.HandleFunc("GET /api/admin/overlays/backup", s.serverAdmin((*Server).overlaysBackup))
 	mux.HandleFunc("PUT /api/admin/settings", s.admin((*Server).putSettings))
 	mux.HandleFunc("PUT /api/admin/settings/fields", s.admin((*Server).putFieldPolicy))
 
@@ -286,6 +288,18 @@ func (s *Server) admin(h handler) http.HandlerFunc {
 	return s.user(func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
 		if !sess.IsAdmin {
 			fail(w, http.StatusForbidden, "administrator access required")
+			return
+		}
+		h(s, w, r, sess)
+	})
+}
+
+// serverAdmin is admin for the pages and calls that change the server itself rather than one directory: directories,
+// backups, mail, certificates, the server's own configuration.
+func (s *Server) serverAdmin(h handler) http.HandlerFunc {
+	return s.admin(func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
+		if !sess.IsServer() {
+			fail(w, http.StatusForbidden, "server administrator access required")
 			return
 		}
 		h(s, w, r, sess)
@@ -376,6 +390,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A server administrator is a directory administrator who is also in the designated group, in the directory
+	// that group belongs to.
+	isServer := false
+	if isAdmin {
+		srvDir, srvGroup := s.store.ServerAdminGroup()
+		if srvDir == dirID && srvGroup != "" {
+			if strings.EqualFold(srvGroup, sc.c().Admin.GroupDN) {
+				isServer = true
+			} else if isServer, err = svc.IsMember(srvGroup, dn); err != nil {
+				log.Printf("login: server administrators check: %v", err)
+				isServer = false
+			}
+		}
+	}
+
 	// 2. Verify the password by binding as the user on a fresh connection,
 	// which is then kept for the session so the directory's ACLs apply.
 	conn, err := ldapclient.Dial(s.server())
@@ -394,6 +423,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 	s.limit.reset(ipKey, userKey)
 	sess := s.sessions.Create(dn, isAdmin, dirID, conn)
+	sess.SetServer(isServer)
 	audit(sess, "login", dn)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: sess.ID, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
@@ -426,7 +456,7 @@ func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session.Sessio
 		}
 	}
 	out := map[string]any{
-		"dn": sess.DN, "isAdmin": sess.IsAdmin, "name": sess.DN, "directory": dir,
+		"dn": sess.DN, "isAdmin": sess.IsAdmin, "serverAdmin": sess.IsServer(), "name": sess.DN, "directory": dir,
 		"features": map[string]any{
 			"directories":       len(s.store.Directories()),
 			"groups":            s.groupsEnabled(),

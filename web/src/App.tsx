@@ -102,18 +102,20 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   const sec = section(path);
 
   // Send people to a sensible home, and keep non-admins out of admin screens.
+  const serverOnly = ["server", "email", "directories", "migrate"];
   const adminOnly = ["people", "person", "units", "groups", "group", "settings", "server", "activity", "advanced", "migrate", "service-accounts", "email", "directories"];
   useEffect(() => {
     if (path === "/" || path === "") go(me.isAdmin ? "/people" : "/me");
     else if (!me.isAdmin && adminOnly.includes(sec)) go("/me");
-  }, [path, me.isAdmin, sec]);
+    else if (me.isAdmin && !me.serverAdmin && serverOnly.includes(sec)) go("/people");
+  }, [path, me.isAdmin, me.serverAdmin, sec]);
 
   // The Migrate tab is for a directory Dapper doesn't run yet, or a migration that hasn't been finished.
   const [canMigrate, setCanMigrate] = useState(false);
   const [dapperRun, setDapperRun] = useState(false);
   useEffect(() => {
-    if (me.isAdmin) api.connectInfo().then((c) => { setCanMigrate(!c.dapperRun || !!c.migrating); setDapperRun(!!c.dapperRun); }).catch(() => setCanMigrate(false));
-  }, [me.isAdmin]);
+    if (me.serverAdmin) api.connectInfo().then((c) => { setCanMigrate(!c.dapperRun || !!c.migrating); setDapperRun(!!c.dapperRun); }).catch(() => setCanMigrate(false));
+  }, [me.serverAdmin]);
 
   const tab = (to: string, label: string, match: string[]) => (
     <a className={match.includes(sec) ? "tab on" : "tab"} href={"#" + to} aria-current={match.includes(sec) ? "page" : undefined}>{label}</a>
@@ -121,6 +123,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
 
   let view;
   if (!me.isAdmin && adminOnly.includes(sec)) view = null;
+  else if (!me.serverAdmin && serverOnly.includes(sec)) view = null;
   else if (sec === "people" && arg(path) === "new") view = <NewPerson me={me} />;
   else if (sec === "people" && arg(path) === "import") view = <ImportPeople />;
   else if (sec === "people") view = <UserList />;
@@ -128,7 +131,7 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
   else if (sec === "person") view = <PersonDetail key={arg(path)} dn={arg(path)} me={me} />;
   else if (sec === "groups") view = <Groups />;
   else if (sec === "group") view = <GroupDetail dn={arg(path)} />;
-  else if (sec === "settings") view = <Settings />;
+  else if (sec === "settings") view = <Settings serverAdmin={!!me.serverAdmin} />;
   else if (sec === "server") view = <Server />;
   else if (sec === "activity") view = <Activity />;
   else if (sec === "advanced") view = <Advanced />;
@@ -147,12 +150,12 @@ function Shell({ me, onSignOut }: { me: Me; onSignOut: () => void }) {
           {me.isAdmin && me.features.groups && tab("/groups", "Groups", ["groups", "group"])}
           {tab("/me", "My account", ["me", ""])}
           {me.isAdmin && tab("/settings", "Settings", ["settings"])}
-          {me.isAdmin && tab("/server", "Server", ["server"])}
+          {me.serverAdmin && tab("/server", "Server", ["server"])}
           {me.isAdmin && tab("/service-accounts", "Service accounts", ["service-accounts"])}
-          {me.isAdmin && (dapperRun || (me.features.directories ?? 1) > 1) && tab("/directories", "Directories", ["directories"])}
-          {me.isAdmin && tab("/email", "Email", ["email"])}
+          {me.serverAdmin && (dapperRun || (me.features.directories ?? 1) > 1) && tab("/directories", "Directories", ["directories"])}
+          {me.serverAdmin && tab("/email", "Email", ["email"])}
           {me.isAdmin && tab("/activity", "Activity", ["activity"])}
-          {me.isAdmin && canMigrate && tab("/migrate", "Migrate", ["migrate"])}
+          {me.serverAdmin && canMigrate && tab("/migrate", "Migrate", ["migrate"])}
           {me.isAdmin && tab("/advanced", "Advanced", ["advanced"])}
         </nav>
         <span className="spacer" />
