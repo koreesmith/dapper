@@ -119,6 +119,24 @@ export interface DirectoriesState { enabled: boolean; unlocked: boolean; directo
 export interface NewDirectoryResult { ok: boolean; id: string; name: string; suffix: string; host: string; managerDN: string; managerPassword: string }
 export interface RemovePreview { id: string; name: string; suffix: string; people?: number; groups?: number; entries?: number; countError?: string; lastBackup?: string }
 
+export interface ImportSource { url: string; startTLS: boolean; skipVerify: boolean; dn: string; password: string; suffix: string }
+export interface ImportCheck {
+  suffix: string; entries: number; kinds: Record<string, number>; unsupported: { kind: string; name: string; count: number; sample: string[] }[];
+  affectedEntries: number; hashes: { scheme: string; count: number; supported: boolean }[]; plainText: number;
+  notCarried: string[]; blockers: string[]; warnings: string[]; contexts: string[]; name: string; id: string;
+  settings: SettingsIO; adminCandidates: string[]; adminGroupExists: boolean;
+}
+export interface ImportRequest {
+  source: ImportSource; name: string; settings: SettingsIO; adminUsername: string; skipUnsupported: boolean; keepManager: boolean;
+  features: { memberOf: boolean; refint: boolean }; confirmed?: boolean;
+}
+export interface ImportResult {
+  sourceEntries: number; added: number; updated: number; unchanged: number; skipped: number; failed: number; failures?: string[];
+  identical: number; mismatched: number; mismatchSample?: string[]; extras: number; extrasSample?: string[]; verified: boolean;
+  managerDN: string; managerKept: boolean; id: string; name: string; suffix: string; registered: boolean; managerPassword?: string;
+}
+export interface ImportJob { running: boolean; phase: string; done: number; total: number; error?: string; result?: ImportResult }
+
 export interface CertView { subject: string; issuer: string; notBefore: string; notAfter: string; daysLeft: number; expired: boolean; names: string[]; selfSigned: boolean }
 export interface CAState { set: boolean; error?: string; cert?: CertView; pem?: string }
 export interface ConnectInfo { dapperRun: boolean; migrating?: boolean; host?: string; suffix?: string; ldapPort?: string; ldapsPort?: string; certificate?: string; cert?: CertView }
@@ -314,6 +332,10 @@ export const api = {
   migRollback: () => req<{ ok: boolean; url: string }>("/api/admin/migration/rollback", json("POST", { confirmed: true })),
   migFinish: () => req<{ ok: boolean }>("/api/admin/migration/finish", json("POST", { confirmed: true })),
   backups: () => req<BackupsState>("/api/admin/backups"),
+  importCheck: (source: ImportSource) => req<ImportCheck>("/api/admin/directories/import/check", json("POST", { source })),
+  importStart: (b: ImportRequest) => req<{ started: boolean }>("/api/admin/directories/import", json("POST", { ...b, confirmed: true })),
+  importStatus: () => req<ImportJob>("/api/admin/directories/import"),
+  importDone: () => req<{ ok: boolean }>("/api/admin/directories/import", { method: "DELETE" }),
   adminDirectories: () => req<DirectoriesState>("/api/admin/directories"),
   directoryPreview: (b: BundledRequest) => req<{ id: string; suffix: string; plan: string[] }>("/api/admin/directories/preview", json("POST", b)),
   directoryCreate: (b: BundledRequest) => req<NewDirectoryResult>("/api/admin/directories", json("POST", { ...b, confirmed: true })),

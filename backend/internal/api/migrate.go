@@ -235,18 +235,7 @@ func (s *Server) analyse(sess *session.Session, creds migCreds) (*migCheck, []ld
 	}
 
 	rep.Hashes, rep.PlainText = hashReport(entries)
-	unsupportedHashes := 0
-	for _, h := range rep.Hashes {
-		if !h.Supported {
-			unsupportedHashes += h.Count
-		}
-	}
-	if unsupportedHashes > 0 {
-		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d passwords use a storage method the new server can't check. Those people won't be able to sign in until their password is reset.", unsupportedHashes))
-	}
-	if rep.PlainText > 0 {
-		rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d passwords are stored in plain text on the old server. They are copied as they are; reset them afterwards so they are stored safely.", rep.PlainText))
-	}
+	addHashWarnings(rep)
 
 	// the new server
 	h, herr := readHandoff()
