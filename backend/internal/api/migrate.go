@@ -10,12 +10,9 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/go-ldap/ldap/v3"
 
 	"github.com/koreesmith/dapper/backend/internal/config"
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
@@ -30,140 +27,6 @@ import (
 // stays valid. The copy can be repeated until the person switches Dapper over, and the switch can be undone.
 
 const maxMigrationEntries = 200000
-
-// passwordSchemes the Dapper-run server can verify (its image loads the modules for these).
-var supportedHashes = map[string]bool{
-	"SSHA": true, "SHA": true, "SMD5": true, "MD5": true, "CRYPT": true, "CLEARTEXT": true, "ARGON2": true,
-	"SSHA256": true, "SHA256": true, "SSHA384": true, "SHA384": true, "SSHA512": true, "SHA512": true,
-	"PBKDF2": true, "PBKDF2-SHA1": true, "PBKDF2-SHA256": true, "PBKDF2-SHA512": true, "APR1": true,
-}
-
-// overlays Dapper can carry over (the others are reported so the person can set them up again).
-var carriedOverlays = []string{"memberof", "refint", "unique", "lastbind"}
-
-// hashScheme names the scheme of a stored password, "" when it is plain text.
-func hashScheme(v string) string {
-	if strings.HasPrefix(v, "{") {
-		if i := strings.Index(v, "}"); i > 1 {
-			return strings.ToUpper(v[1:i])
-		}
-	}
-	return ""
-}
-
-func hasOC(e ldapclient.Entry, names ...string) bool {
-	for _, v := range e.Values("objectClass") {
-		for _, n := range names {
-			if strings.EqualFold(v, n) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func isGroupEntry(e ldapclient.Entry) bool {
-	return hasOC(e, "groupOfNames", "groupOfUniqueNames", "posixGroup")
-}
-
-func migKind(e ldapclient.Entry) string {
-	switch {
-	case isGroupEntry(e):
-		return "groups"
-	case hasOC(e, "person", "inetOrgPerson", "posixAccount"):
-		return "people"
-	case hasOC(e, "organizationalUnit"):
-		return "units"
-	}
-	return "other"
-}
-
-func migDepth(dn string) int {
-	if d, err := ldap.ParseDN(dn); err == nil {
-		return len(d.RDNs)
-	}
-	return strings.Count(dn, ",") + 1
-}
-
-// orderForCopy puts parents before children and people before groups, so memberOf is complete when it is on.
-func orderForCopy(es []ldapclient.Entry) []ldapclient.Entry {
-	out := append([]ldapclient.Entry(nil), es...)
-	sort.SliceStable(out, func(i, j int) bool {
-		gi, gj := isGroupEntry(out[i]), isGroupEntry(out[j])
-		if gi != gj {
-			return !gi
-		}
-		return migDepth(out[i].DN) < migDepth(out[j].DN)
-	})
-	return out
-}
-
-func sameValues(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	x, y := append([]string(nil), a...), append([]string(nil), b...)
-	sort.Strings(x)
-	sort.Strings(y)
-	for i := range x {
-		if x[i] != y[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// diffAttrs gives the changes that turn an entry with attributes have into one with attributes want.
-func diffAttrs(want, have map[string][]string) []ldapclient.Change {
-	low := map[string][]string{}
-	for k, v := range have {
-		low[strings.ToLower(k)] = v
-	}
-	var ch []ldapclient.Change
-	wantLow := map[string]bool{}
-	keys := make([]string, 0, len(want))
-	for k := range want {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		wantLow[strings.ToLower(k)] = true
-		if !sameValues(want[k], low[strings.ToLower(k)]) {
-			ch = append(ch, ldapclient.Change{Op: "replace", Attr: k, Values: want[k]})
-		}
-	}
-	extra := make([]string, 0)
-	for k := range have {
-		if !wantLow[strings.ToLower(k)] {
-			extra = append(extra, k)
-		}
-	}
-	sort.Strings(extra)
-	for _, k := range extra {
-		ch = append(ch, ldapclient.Change{Op: "delete", Attr: k})
-	}
-	return ch
-}
-
-// unsupportedFor lists the schema an entry uses that the new server doesn't know.
-func unsupportedFor(e ldapclient.Entry, classes, attrs map[string]bool) (cls, att []string) {
-	for _, oc := range e.Values("objectClass") {
-		if !classes[strings.ToLower(oc)] {
-			cls = append(cls, oc)
-		}
-	}
-	for k := range e.Attrs {
-		base := strings.ToLower(strings.SplitN(k, ";", 2)[0])
-		if base == "objectclass" {
-			continue
-		}
-		if !attrs[base] {
-			att = append(att, strings.SplitN(k, ";", 2)[0])
-		}
-	}
-	sort.Strings(att)
-	return
-}
 
 // ---- state ----
 
@@ -371,28 +234,11 @@ func (s *Server) analyse(sess *session.Session, creds migCreds) (*migCheck, []ld
 		rep.Blockers = append(rep.Blockers, "Nothing was found under "+suffix+" on the old server. Check the directory manager's name and that it can read the whole directory.")
 	}
 
-	// password hashes
-	schemes := map[string]int{}
-	for _, e := range entries {
-		for _, v := range e.Values("userPassword") {
-			if sc := hashScheme(v); sc == "" {
-				rep.PlainText++
-			} else {
-				schemes[sc]++
-			}
-		}
-	}
-	names := make([]string, 0, len(schemes))
-	for k := range schemes {
-		names = append(names, k)
-	}
-	sort.Strings(names)
+	rep.Hashes, rep.PlainText = hashReport(entries)
 	unsupportedHashes := 0
-	for _, k := range names {
-		ok := supportedHashes[k]
-		rep.Hashes = append(rep.Hashes, migHash{Scheme: k, Count: schemes[k], Supported: ok})
-		if !ok {
-			unsupportedHashes += schemes[k]
+	for _, h := range rep.Hashes {
+		if !h.Supported {
+			unsupportedHashes += h.Count
 		}
 	}
 	if unsupportedHashes > 0 {
@@ -420,48 +266,8 @@ func (s *Server) analyse(sess *session.Session, creds migCreds) (*migCheck, []ld
 			if e1 != nil || e2 != nil || classes == nil || attrs == nil {
 				rep.Warnings = append(rep.Warnings, "Dapper couldn't read the new server's schema, so it can't tell you in advance whether everything will fit.")
 			} else {
-				type acc struct {
-					kind, name string
-					n          int
-					sample     []string
-				}
-				found := map[string]*acc{}
-				affected := 0
-				for _, e := range entries {
-					cls, att := unsupportedFor(e, classes, attrs)
-					if len(cls)+len(att) == 0 {
-						continue
-					}
-					affected++
-					add := func(kind, name string) {
-						k := kind + "|" + strings.ToLower(name)
-						a := found[k]
-						if a == nil {
-							a = &acc{kind: kind, name: name}
-							found[k] = a
-						}
-						a.n++
-						if len(a.sample) < 3 {
-							a.sample = append(a.sample, e.DN)
-						}
-					}
-					for _, c := range cls {
-						add("object class", c)
-					}
-					for _, a := range att {
-						add("attribute", a)
-					}
-				}
-				for _, a := range found {
-					rep.Unsupported = append(rep.Unsupported, migUnsupported{Kind: a.kind, Name: a.name, Count: a.n, Sample: a.sample})
-				}
-				sort.Slice(rep.Unsupported, func(i, j int) bool {
-					if rep.Unsupported[i].Count != rep.Unsupported[j].Count {
-						return rep.Unsupported[i].Count > rep.Unsupported[j].Count
-					}
-					return rep.Unsupported[i].Name < rep.Unsupported[j].Name
-				})
-				rep.Affected = affected
+				rep.Unsupported, rep.Affected = schemaReport(entries, classes, attrs)
+				affected := rep.Affected
 				if affected > 0 {
 					rep.Warnings = append(rep.Warnings, fmt.Sprintf("%d entries use schema the new server doesn't have. Add the schema to the new server first (Server → Schemas), or choose to leave those entries out.", affected))
 				}
@@ -709,52 +515,13 @@ func (s *Server) runMigration(creds migCreds, suffix string, carry []migOverlay,
 	attrs, _ := cc.AttributeNames()
 
 	res := &migResult{SourceEntries: len(entries), CarriedOverlays: carried, ManagerDN: managerDN, ManagerKept: kept}
-	var todo []ldapclient.Entry
-	skipped := map[string]bool{}
-	for _, e := range entries {
-		if classes != nil && attrs != nil {
-			if cls, att := unsupportedFor(e, classes, attrs); len(cls)+len(att) > 0 {
-				res.Skipped++
-				skipped[strings.ToLower(e.DN)] = true
-				continue
-			}
-		}
-		todo = append(todo, e)
-	}
+	todo, skipped := partitionSupported(entries, classes, attrs)
+	res.Skipped = len(skipped)
 	todo = orderForCopy(todo)
 	s.migSet(func(j *migJob) { j.Phase, j.Total, j.Done = "Copying", 2*len(todo), 0 })
 
-	fail := func(dn string, err error) {
-		res.Failed++
-		if len(res.Failures) < 20 {
-			res.Failures = append(res.Failures, dn+": "+err.Error())
-		}
-	}
-	for i, e := range todo {
-		err := tgt.Add(e)
-		switch {
-		case err == nil:
-			res.Added++
-		case ldapclient.IsCode(err, ldapclient.CodeAlreadyExists):
-			cur, gerr := tgt.GetAttrs(e.DN, []string{"*"})
-			if gerr != nil {
-				fail(e.DN, gerr)
-				break
-			}
-			if ch := diffAttrs(e.Attrs, cur.Attrs); len(ch) == 0 {
-				res.Unchanged++
-			} else if merr := tgt.Modify(e.DN, ch); merr != nil {
-				fail(e.DN, merr)
-			} else {
-				res.Updated++
-			}
-		default:
-			fail(e.DN, err)
-		}
-		if i%25 == 0 {
-			s.migSet(func(j *migJob) { j.Done = i })
-		}
-	}
+	tally := copyEntries(tgt, todo, func(i int) { s.migSet(func(j *migJob) { j.Done = i }) })
+	res.Added, res.Updated, res.Unchanged, res.Failed, res.Failures = tally.Added, tally.Updated, tally.Unchanged, tally.Failed, tally.Failures
 
 	// check the copy: every entry on the new server must equal the old one
 	s.migSet(func(j *migJob) { j.Phase, j.Done = "Checking the copy", len(todo) })
@@ -763,34 +530,8 @@ func (s *Server) runMigration(creds migCreds, suffix string, carry []migOverlay,
 		s.migFail("The copy was made, but Dapper couldn't read the new directory to check it: " + err.Error())
 		return
 	}
-	got := map[string]ldapclient.Entry{}
-	for _, e := range back {
-		got[strings.ToLower(e.DN)] = e
-	}
-	want := map[string]bool{}
-	for i, e := range todo {
-		want[strings.ToLower(e.DN)] = true
-		cur, ok := got[strings.ToLower(e.DN)]
-		if ok && len(diffAttrs(e.Attrs, cur.Attrs)) == 0 {
-			res.Identical++
-		} else {
-			res.Mismatched++
-			if len(res.MismatchSample) < 10 {
-				res.MismatchSample = append(res.MismatchSample, e.DN)
-			}
-		}
-		if i%50 == 0 {
-			s.migSet(func(j *migJob) { j.Done = len(todo) + i })
-		}
-	}
-	for _, e := range back {
-		if !want[strings.ToLower(e.DN)] && !skipped[strings.ToLower(e.DN)] {
-			res.Extras++
-			if len(res.ExtrasSample) < 10 {
-				res.ExtrasSample = append(res.ExtrasSample, e.DN)
-			}
-		}
-	}
+	v := verifyCopy(back, todo, skipped, func(i int) { s.migSet(func(j *migJob) { j.Done = len(todo) + i }) })
+	res.Identical, res.Mismatched, res.MismatchSample, res.Extras, res.ExtrasSample = v.Identical, v.Mismatched, v.MismatchSample, v.Extras, v.ExtrasSample
 	res.Verified = res.Failed == 0 && res.Mismatched == 0
 
 	s.mig.mu.Lock()
