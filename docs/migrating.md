@@ -1,5 +1,8 @@
 # Moving an existing directory to a server Dapper runs
 
+> Adding a domain from another server **next to** the directories a Dapper-run server already holds, rather than
+> replacing your current server? See [importing.md](importing.md).
+
 If Dapper manages an LDAP server you run yourself, you can move that directory into a new OpenLDAP server that Dapper
 runs ([dapper-server.md](dapper-server.md)). Your old server is only **read**, never changed. The new server gets a
 copy with the **same directory name**, so every name, group, Linux account and client setting stays valid, and

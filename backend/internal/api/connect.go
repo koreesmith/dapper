@@ -127,10 +127,7 @@ func (s *Server) connectGet(w http.ResponseWriter, _ *http.Request, _ *session.S
 		writeJSON(w, map[string]any{"dapperRun": false, "migrating": migrating})
 		return
 	}
-	host := cfg.LDAP.PublicHost
-	if host == "" {
-		host = nameFromCertificate(cfg.LDAP.CAFile)
-	}
+	host := s.serverHost()
 	out := map[string]any{
 		"dapperRun": true, "migrating": migrating, "host": host, "suffix": suffixOf(cfg.Users.BaseDN),
 		"ldapPort": envOr("LDAP_PORT", "389"), "ldapsPort": envOr("LDAPS_PORT", "636"),

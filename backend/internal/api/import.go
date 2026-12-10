@@ -63,6 +63,8 @@ type importResult struct {
 	Registered      bool    `json:"registered"`
 	ManagerPassword string  `json:"managerPassword,omitempty"`
 	Checks          []check `json:"checks,omitempty"`
+	// Checklist is what to do to move the machines over, once the copy is verified and registered.
+	Checklist []string `json:"checklist,omitempty"`
 }
 
 type importJob struct {
@@ -652,6 +654,9 @@ func (s *Server) runImport(cc *ldapclient.Client, req importRequest, suffix, id,
 		}
 	} else if registered {
 		res.Registered = true
+	}
+	if res.Verified && res.Registered {
+		res.Checklist = importChecklist(s.serverHost(), envOr("LDAPS_PORT", "636"), suffix, res, kept, req.Source.URL)
 	}
 	s.impSet(func(j *importJob) {
 		j.Running, j.Phase, j.Done, j.Total, j.Result, j.Finished = false, "Finished", len(todo)*2, len(todo)*2, res, time.Now()

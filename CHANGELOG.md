@@ -4,6 +4,14 @@
 
 Work in progress.
 
+### Importing a domain from another server
+- **Directories, Import from another server** reads an existing directory (any LDAP server, with its manager's name and
+  password, used for the copy only and never saved), works out where people, groups and administrators live, and
+  copies it into the Dapper-run server as a **new directory**. Every entry is checked against the original before the
+  directory is added, the copy can be repeated to catch up, and nothing on the old server is changed. People keep
+  their passwords. A generated cutover checklist says how to move machines and applications over. See
+  [docs/importing.md](docs/importing.md).
+
 ## 2.1.0
 
 ### Email
