@@ -114,6 +114,7 @@ type stored struct {
 	Session      Session      `yaml:"session"`
 	Mail         Mail         `yaml:"mail"`
 	ServerAdmins ServerAdmins `yaml:"serverAdmins,omitempty"`
+	HideList     bool         `yaml:"hideDirectoryList,omitempty"`
 
 	// Read from pre-3.0 files only; never written.
 	Users    *Users    `yaml:"users,omitempty"`
@@ -143,6 +144,7 @@ func (s *stored) legacy() bool {
 func (s *stored) settings() (st Settings, lifted bool) {
 	st.PreviousLDAP = s.PreviousLDAP
 	st.ServerAdmins = s.ServerAdmins
+	st.HideDirectoryList = s.HideList
 	st.LDAP = LDAP{URL: s.LDAP.URL, StartTLS: s.LDAP.StartTLS, SkipVerify: s.LDAP.SkipVerify,
 		PublicHost: s.LDAP.PublicHost, CAFile: s.LDAP.CAFile}
 	st.Session, st.Mail = s.Session, s.Mail
@@ -185,6 +187,7 @@ func forFile(cfg *Config) stored {
 		Session:      cfg.Session,
 		Mail:         cfg.Mail,
 		ServerAdmins: cfg.ServerAdmins,
+		HideList:     cfg.HideDirectoryList,
 	}
 }
 
@@ -372,4 +375,31 @@ func (s *Store) SetServerAdmins(dir, groupDN string) error {
 	c := *s.Get()
 	c.ServerAdmins = ServerAdmins{Directory: dir, GroupDN: strings.TrimSpace(groupDN)}
 	return s.saveList(&c)
+}
+
+// SetHideDirectoryList turns the public list of directory names on the sign-in page off (true) or on (false).
+func (s *Store) SetHideDirectoryList(hide bool) error {
+	c := *s.Get()
+	c.HideDirectoryList = hide
+	return s.saveList(&c)
+}
+
+// ResolveDirectory finds the directory a person named on the sign-in page: its id (what the list sends) or, when the
+// list is hidden, the name or base name they typed, in any letter case. Nothing typed means the first directory.
+func (s *Store) ResolveDirectory(text string) (string, bool) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		if v, ok := s.View(""); ok {
+			return v.Dir, true
+		}
+		return "", false
+	}
+	squash := func(v string) string { return strings.ToLower(strings.ReplaceAll(v, " ", "")) }
+	want := squash(text)
+	for _, d := range s.Get().Directories {
+		if squash(d.ID) == want || squash(d.Name) == want || squash(d.Suffix) == want {
+			return d.ID, true
+		}
+	}
+	return "", false
 }

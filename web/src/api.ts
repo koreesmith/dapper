@@ -115,7 +115,7 @@ export interface BundledResult {
 }
 
 export interface DirectoryRow { id: string; name: string; suffix: string; current: boolean }
-export interface DirectoriesState { enabled: boolean; unlocked: boolean; directories: DirectoryRow[] }
+export interface DirectoriesState { enabled: boolean; unlocked: boolean; hideList: boolean; directories: DirectoryRow[] }
 export interface NewDirectoryResult { ok: boolean; id: string; name: string; suffix: string; host: string; managerDN: string; managerPassword: string }
 export interface RemovePreview { id: string; name: string; suffix: string; people?: number; groups?: number; entries?: number; countError?: string; lastBackup?: string }
 
@@ -228,7 +228,7 @@ async function putPhoto(path: string, blob: Blob): Promise<void> {
 export const api = {
   forgotStatus: () => req<{ enabled: boolean }>("/api/password/forgot"),
   forgotPassword: (username: string, directory?: string) => req<{ message: string }>("/api/password/forgot", json("POST", { username, directory })),
-  directories: () => req<{ directories: DirectoryChoice[] }>("/api/directories"),
+  directories: () => req<{ directories: DirectoryChoice[]; typed?: boolean }>("/api/directories"),
   checkReset: (token: string) => req<{ valid: boolean; minLength: number }>("/api/password/reset/check", json("POST", { token })),
   resetByLink: (token: string, password: string) => req<{ status: string }>("/api/password/reset", json("POST", { token, password })),
   login: (username: string, password: string, directory?: string) => req<Me>("/api/login", json("POST", { username, password, directory })),
@@ -341,6 +341,7 @@ export const api = {
   importDone: () => req<{ ok: boolean }>("/api/admin/directories/import", { method: "DELETE" }),
   serverAdmins: () => req<{ directory: string; groupDN: string; isDefault: boolean; directories: DirectoryRow[] }>("/api/admin/server-admins"),
   setServerAdmins: (directory: string, groupDN: string) => req<{ ok: boolean }>("/api/admin/server-admins", json("PUT", { directory, groupDN })),
+  setSignInList: (hideList: boolean) => req<{ hideList: boolean }>("/api/admin/directories/sign-in", json("PUT", { hideList })),
   adminDirectories: () => req<DirectoriesState>("/api/admin/directories"),
   directoryPreview: (b: BundledRequest) => req<{ id: string; suffix: string; plan: string[] }>("/api/admin/directories/preview", json("POST", b)),
   directoryCreate: (b: BundledRequest) => req<NewDirectoryResult>("/api/admin/directories", json("POST", { ...b, confirmed: true })),

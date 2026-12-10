@@ -32,6 +32,10 @@ type Settings struct {
 	// has one kind of administrator, as before.
 	ServerAdmins ServerAdmins `yaml:"-"`
 
+	// HideDirectoryList keeps the directory names off the public sign-in page: people type their directory's name
+	// instead of choosing it from a list. Off (the list is shown) unless a server administrator turns it on.
+	HideDirectoryList bool `yaml:"-"`
+
 	// Directories are the directories Dapper manages; Dir names the one the flat fields below describe.
 	// Both are stored in settings.yaml's own shape (see directories.go), not through these tags.
 	Directories []Directory `yaml:"-"`

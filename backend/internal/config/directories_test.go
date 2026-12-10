@@ -478,3 +478,63 @@ func TestServerAdminGroupDefaultsToTheFirstDirectorysAdmins(t *testing.T) {
 		t.Fatal("a save must not reset the designation")
 	}
 }
+
+func TestResolveDirectoryByIDNameOrBaseName(t *testing.T) {
+	s, _ := openIn(t, oldFile)
+	cfg := s.Merge(s.Get().Settings)
+	acme := dirFor("acme", "dc=acme,dc=com")
+	acme.Name = "Acme Corp"
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), acme)
+	if err := s.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	first := s.Get().Directories[0].ID
+	for text, want := range map[string]string{
+		"":                first, // nothing typed: the first directory
+		"  ":              first,
+		"acme":            "acme",
+		"ACME":            "acme",
+		"acme corp":       "acme",
+		" AcmeCorp ":      "acme",
+		"dc=acme,dc=com":  "acme",
+		"DC=Acme, DC=com": "acme",
+		first:             first,
+	} {
+		if got, ok := s.ResolveDirectory(text); !ok || got != want {
+			t.Errorf("%q: %q %v, want %q", text, got, ok, want)
+		}
+	}
+	for _, text := range []string{"acm", "acme corp x", "../acme", "dc=acme", "nope"} {
+		if got, ok := s.ResolveDirectory(text); ok {
+			t.Errorf("%q must not resolve, got %q", text, got)
+		}
+	}
+}
+
+func TestHideDirectoryListIsKeptAcrossSavesAndReloads(t *testing.T) {
+	s, _ := openIn(t, oldFile)
+	if s.Get().HideDirectoryList {
+		t.Fatal("the list is shown unless someone turns it off")
+	}
+	if err := s.SetHideDirectoryList(true); err != nil {
+		t.Fatal(err)
+	}
+	s2, _ := Open("")
+	if !s2.Get().HideDirectoryList {
+		t.Fatal("after reload")
+	}
+	cfg := s2.Merge(s2.Get().Settings)
+	cfg.Password.MinLength = 11
+	if err := s2.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !s2.Get().HideDirectoryList {
+		t.Fatal("saving a directory's settings must not turn the list back on")
+	}
+	if err := s2.SetHideDirectoryList(false); err != nil {
+		t.Fatal(err)
+	}
+	if s3, _ := Open(""); s3.Get().HideDirectoryList {
+		t.Fatal("turned back on")
+	}
+}

@@ -45,11 +45,10 @@ func (s *Server) forgot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Which directory? None named means the first. A name that isn't one gets the usual answer and nothing is sent.
-	dirID := strings.TrimSpace(in.Directory)
-	if dirID == "" {
-		dirID = s.store.Get().Dir
+	dirID, known := s.store.ResolveDirectory(in.Directory)
+	if !known {
+		dirID = "?" + strings.ToLower(strings.TrimSpace(in.Directory)) // limits still count it, per what was typed
 	}
-	_, known := s.store.View(dirID)
 	// Every request counts, found or not, so the limits can't be used to tell accounts apart.
 	ipKey, userKey := "ip:forgot:"+clientIP(r), "forgot:"+dirID+":"+strings.ToLower(who)
 	if s.limit.blocked(ipKey) {

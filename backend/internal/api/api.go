@@ -199,6 +199,7 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("DELETE /api/admin/service-account", s.admin((*Server).serviceAccountDelete))
 	mux.HandleFunc("GET /api/admin/server-admins", s.serverAdmin((*Server).serverAdminsGet))
 	mux.HandleFunc("PUT /api/admin/server-admins", s.serverAdmin((*Server).serverAdminsPut))
+	mux.HandleFunc("PUT /api/admin/directories/sign-in", s.serverAdmin((*Server).signInListPut))
 	mux.HandleFunc("GET /api/admin/directories", s.serverAdmin((*Server).directoriesGet))
 	mux.HandleFunc("POST /api/admin/directories/preview", s.serverAdmin((*Server).directoryPreview))
 	mux.HandleFunc("POST /api/admin/directories", s.serverAdmin((*Server).directoryCreate))
@@ -310,12 +311,18 @@ func (s *Server) serverAdmin(h handler) http.HandlerFunc {
 // install) the list is empty and the page shows no picker. Only names are given, never suffixes.
 func (s *Server) directoriesList(w http.ResponseWriter, _ *http.Request) {
 	out := []map[string]string{}
+	typed := false
 	if list := s.store.Directories(); len(list) > 1 {
-		for _, d := range list {
-			out = append(out, map[string]string{"id": d.ID, "name": d.Name})
+		if s.store.Get().HideDirectoryList {
+			// Only that there is a choice is said; the page asks for the name to be typed.
+			typed = true
+		} else {
+			for _, d := range list {
+				out = append(out, map[string]string{"id": d.ID, "name": d.Name})
+			}
 		}
 	}
-	writeJSON(w, map[string]any{"directories": out})
+	writeJSON(w, map[string]any{"directories": out, "typed": typed})
 }
 
 const loginFailed = "Incorrect username or password."
@@ -334,11 +341,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	// Which directory? Nothing says (older clients, or only one directory) means the first. An unknown one
 	// gets the same answer as a wrong password, so the sign-in page can't be used to probe for names.
-	dirID := strings.TrimSpace(in.Directory)
-	if dirID == "" {
-		dirID = s.store.Get().Dir
-	}
-	if _, ok := s.store.View(dirID); !ok {
+	dirID, found := s.store.ResolveDirectory(in.Directory)
+	if !found {
 		audit(nil, "login.failed", in.Username, "ip", clientIP(r), "directory", "unknown")
 		fail(w, http.StatusUnauthorized, loginFailed)
 		return

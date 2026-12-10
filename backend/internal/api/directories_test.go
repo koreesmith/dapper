@@ -90,7 +90,7 @@ func TestDirectoryListShowsNamesOnlyAndOnlyWhenThereIsAChoice(t *testing.T) {
 
 	one := newTestServer(t)
 	w = call(t, one, "-", "GET", "/api/directories", "")
-	if strings.TrimSpace(w.Body.String()) != `{"directories":[]}` {
+	if strings.TrimSpace(w.Body.String()) != `{"directories":[],"typed":false}` {
 		t.Fatalf("one directory means no picker: %s", w.Body)
 	}
 }
@@ -309,5 +309,64 @@ func TestReminderStatusIsPerDirectory(t *testing.T) {
 	}
 	if s.remind.run("a") != run || s.remind.run("b") == run {
 		t.Fatal("each directory has its own record of its last check")
+	}
+}
+
+func TestHidingTheDirectoryListAsksForTheNameInstead(t *testing.T) {
+	s := twoDirectories(t)
+	// A server administrator turns the list off.
+	if w := callRole(t, s, "a", true, true, "PUT", "/api/admin/directories/sign-in"); w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	// callRole sends {} (the list stays shown); send the real body.
+	req := httptest.NewRequest("PUT", "/api/admin/directories/sign-in", strings.NewReader(`{"hideList":true}`))
+	req.Header.Set("X-Requested-With", "dapper")
+	sess := s.sessions.Create("uid=x,"+aPeople, true, "a", &ldapclient.Client{})
+	sess.SetServer(true)
+	req.AddCookie(&http.Cookie{Name: cookieName, Value: sess.ID})
+	rec := httptest.NewRecorder()
+	s.Handler(nil).ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !s.store.Get().HideDirectoryList {
+		t.Fatalf("not turned off: %d %s", rec.Code, rec.Body)
+	}
+
+	w := call(t, s, "-", "GET", "/api/directories", "")
+	if strings.TrimSpace(w.Body.String()) != `{"directories":[],"typed":true}` {
+		t.Fatalf("no names, just that one has to be typed: %s", w.Body)
+	}
+	if strings.Contains(w.Body.String(), "Alpha") || strings.Contains(w.Body.String(), `"a"`) {
+		t.Fatalf("names leaked: %s", w.Body)
+	}
+	// What is typed, right or wrong, gets the same answer as a wrong password when the directory can't confirm it.
+	for _, typed := range []string{"nope", "alpha-but-not", "../a", "dc=zzz,dc=com"} {
+		w := call(t, s, "-", "POST", "/api/login", `{"username":"ann","password":"x","directory":"`+typed+`"}`)
+		if w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), loginFailed) {
+			t.Errorf("%q: %d %s", typed, w.Code, w.Body)
+		}
+	}
+	real := postTo(s, "/api/password/forgot", `{"username":"ann","directory":"alpha"}`)
+	none := postTo(s, "/api/password/forgot", `{"username":"ann","directory":"nope"}`)
+	if real.Code != http.StatusOK || real.Body.String() != none.Body.String() {
+		t.Fatalf("forgot answers must not differ: %d %q vs %d %q", real.Code, real.Body, none.Code, none.Body)
+	}
+
+	// Turned back on, the list returns.
+	if err := s.store.SetHideDirectoryList(false); err != nil {
+		t.Fatal(err)
+	}
+	w = call(t, s, "-", "GET", "/api/directories", "")
+	if !strings.Contains(w.Body.String(), "Alpha") || !strings.Contains(w.Body.String(), `"typed":false`) {
+		t.Fatalf("back on: %s", w.Body)
+	}
+}
+
+func TestOneDirectoryNeverAsksForAName(t *testing.T) {
+	s := newTestServer(t)
+	if err := s.store.SetHideDirectoryList(true); err != nil {
+		t.Fatal(err)
+	}
+	w := call(t, s, "-", "GET", "/api/directories", "")
+	if strings.TrimSpace(w.Body.String()) != `{"directories":[],"typed":false}` {
+		t.Fatalf("with one directory there is nothing to hide or type: %s", w.Body)
 	}
 }
