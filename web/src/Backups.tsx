@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, BackupsState } from "./api";
+import { api, BackupItem, BackupsState } from "./api";
 import { Notice } from "./ui";
 
 const COMPOSE = "docker compose -f docker-compose.yml -f docker-compose.server.yml";
-const KIND = { scheduled: "Scheduled", manual: "Made on request", "pre-restore": "Saved before a restore" } as const;
+const KIND = { scheduled: "Scheduled", manual: "Made on request", "pre-restore": "Saved before a restore", directory: "One directory" } as const;
 
 const size = (n: number) => n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
 const when = (iso: string) => new Date(iso).toLocaleString();
+const holds = (b: BackupItem) => b.directories.length === 0 ? "Unknown" : b.directories.map((d) => `${d.name || d.suffix} (${d.entries})`).join(", ");
 
 /** Backups of a Dapper-run directory server: list, back up now, download, and how to restore. */
 export function Backups({ unlocked }: { unlocked: boolean }) {
@@ -14,6 +15,8 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
   const [err, setErr] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [pick, setPick] = useState("");
+  const [what, setWhat] = useState(""); // directory id for a backup of one directory, "" for the whole server
+  const [only, setOnly] = useState(""); // base name of the one directory to restore, "" for everything in the backup
   const base = useRef<string>("");
 
   const load = useCallback(() => api.backups().then(setSt).catch((x) => setErr((x as Error).message)), []);
@@ -59,7 +62,10 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
 
   const list = st.backups ?? [];
   const s = st.status;
-  const chosen = pick || list.find((b) => b.kind !== "pre-restore")?.name || list[0]?.name || "";
+  const chosen0 = pick || list.find((b) => b.kind !== "pre-restore")?.name || list[0]?.name || "";
+  const chosen = chosen0;
+  const item = list.find((x) => x.name === chosen);
+  const dirOnly = item?.scope === "directory" ? item.directories[0]?.suffix ?? "" : only;
 
   return (
     <details className="panel" open id="backups">
@@ -74,21 +80,29 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
         </p>
       )}
       <div className="formactions">
+        {(st.directories?.length ?? 0) > 1 && (
+          <label className="inline">Back up
+            <select value={what} onChange={(e) => setWhat(e.target.value)} disabled={waiting}>
+              <option value="">The whole server (every directory)</option>
+              {st.directories!.map((d) => <option key={d.id} value={d.id}>Only {d.name}</option>)}
+            </select>
+          </label>
+        )}
         <button type="button" className="primary" disabled={waiting} onClick={async () => {
           setErr("");
           base.current = list.find((b) => b.kind !== "pre-restore")?.name ?? "";
-          try { await api.backupNow(); setWaiting(true); } catch (x) { setErr((x as Error).message); }
+          try { await api.backupNow(what || undefined); setWaiting(true); } catch (x) { setErr((x as Error).message); }
         }}>{waiting ? "Backing up…" : "Back up now"}</button>
       </div>
 
       {list.length === 0 ? <p>No backups yet.</p> : (
         <div>
           <table className="users" tabIndex={0} aria-label="Backups">
-            <thead><tr><th scope="col">Made</th><th scope="col">Kind</th><th scope="col">Size</th><th scope="col"><span className="sr-only">Download</span></th></tr></thead>
+            <thead><tr><th scope="col">Made</th><th scope="col">Kind</th><th scope="col">Holds</th><th scope="col">Size</th><th scope="col"><span className="sr-only">Download</span></th></tr></thead>
             <tbody>
               {list.map((b) => (
                 <tr key={b.name}>
-                  <td>{when(b.time)}</td><td>{KIND[b.kind]}</td><td>{size(b.size)}</td>
+                  <td>{when(b.time)}</td><td>{KIND[b.kind]}</td><td>{holds(b)}</td><td>{size(b.size)}</td>
                   <td>{unlocked ? <a href={api.backupUrl(b.name)}>Download</a> : <span className="sub">Unlock to download</span>}</td>
                 </tr>
               ))}
@@ -103,13 +117,22 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
           <summary>Restore from a backup</summary>
           <p>Restoring puts the directory back exactly as it was when the backup was made. Anything changed since then (new people, changed passwords) is lost. People can't sign in while it runs, which takes a minute or so. Dapper can't stop the server itself, so you run three commands where Dapper is installed:</p>
           <label>Backup to restore
-            <select value={chosen} onChange={(e) => setPick(e.target.value)}>
-              {list.map((b) => <option key={b.name} value={b.name}>{when(b.time)} · {KIND[b.kind]}</option>)}
+            <select value={chosen} onChange={(e) => { setPick(e.target.value); setOnly(""); }}>
+              {list.map((x) => <option key={x.name} value={x.name}>{when(x.time)} · {KIND[x.kind]}{x.directories.length ? ` · ${x.directories.map((d) => d.name || d.suffix).join(", ")}` : ""}</option>)}
             </select>
           </label>
+          {item && item.directories.length > 0 && (
+            <label>Bring back
+              <select value={dirOnly} onChange={(e) => setOnly(e.target.value)} disabled={item.scope === "directory"}>
+                {item.scope !== "directory" && <option value="">Everything in this backup (every directory and the server's configuration)</option>}
+                {item.directories.map((d) => <option key={d.suffix} value={d.suffix}>Only {d.name || d.suffix}; the other directories stay as they are</option>)}
+              </select>
+            </label>
+          )}
           <pre className="code">{`${COMPOSE} stop openldap
-${COMPOSE} run --rm openldap restore ${chosen}
+${COMPOSE} run --rm openldap restore ${chosen}${dirOnly ? ` "${dirOnly}"` : ""}
 ${COMPOSE} up -d`}</pre>
+          {dirOnly && <p className="sub">Only this directory is replaced. It must still exist on the server; if you removed it, add it again in Dapper first, or bring back everything.</p>}
           <p className="sub">Before it replaces anything, the restore saves the current state as another backup (“saved before a restore”), so you can undo it the same way. The server's certificate isn't touched.</p>
         </details>
       )}

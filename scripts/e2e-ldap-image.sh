@@ -131,4 +131,78 @@ has "the configuration login still works" "$(cl 'ldapwhoami $CFG -ZZ -H ldap://l
 has "overlays came back with the configuration" "$(cl 'ldapsearch $CFG -LLL -ZZ -H ldap://ldap.test -b "cn=module{0},cn=config" olcModuleLoad')" "memberof"
 ok "restore left the certificate alone" "$(docker run --rm -v "$P-t":/t:ro --entrypoint sh "$IMG" -c 'sha256sum /t/tls.crt')" "$CERT1"
 
+# Two directories on one server (3.0): a backup of one directory, a restore of one directory that leaves the other
+# alone, and a whole-server restore that brings both back.
+docker exec "$SRV" mkdir /var/lib/ldap/second
+cl 'ldapadd $CFG -ZZ -H ldap://ldap.test <<EOF
+dn: olcDatabase={2}mdb,cn=config
+objectClass: olcDatabaseConfig
+objectClass: olcMdbConfig
+olcDatabase: {2}mdb
+olcDbDirectory: /var/lib/ldap/second
+olcSuffix: dc=second,dc=lan
+olcRootDN: cn=admin,dc=second,dc=lan
+olcRootPW: adminpw
+olcDbIndex: objectClass eq
+EOF' >/dev/null
+cl 'ldapadd -x -ZZ -H ldap://ldap.test -D cn=admin,dc=second,dc=lan -w adminpw <<EOF
+dn: dc=second,dc=lan
+objectClass: dcObject
+objectClass: organization
+dc: second
+o: Second
+
+dn: cn=s1,dc=second,dc=lan
+objectClass: person
+cn: s1
+sn: S1
+EOF' >/dev/null
+has "a second directory can be added on its own folder" "$(cl 'ldapsearch -x -ZZ -LLL -H ldap://ldap.test -D cn=admin,dc=second,dc=lan -w adminpw -b dc=second,dc=lan "(cn=s1)" dn')" "dn: cn=s1,dc=second,dc=lan"
+waitfile() { for _ in $(seq 1 30); do R=$(bk "ls /b | grep '$1' | head -1"); [ -n "$R" ] && return 0; sleep 1; done; R=; }
+bk 'printf "dc=second,dc=lan" > /b/request' 10001:10001; waitfile '^dapper-ldap-dir-.*-dc-second-dc-lan.tar.gz$'; DIRF=$R
+has "a backup of one directory is named for it" "$DIRF" "dapper-ldap-dir-"
+DM=$(bk "tar -xzOf /b/$DIRF ./manifest")
+has "it says it holds one directory" "$DM" "scope=directory"
+has "and which" "$DM" "database1=dc=second,dc=lan"
+ok "and holds nothing of the other directory" "$(bk "tar -tzf /b/$DIRF | grep -c 'data-2'")" 0
+sleep 6
+bk 'rm -f /b/request; : > /b/request' 10001:10001; for _ in $(seq 1 30); do [ "$(bk 'ls /b | grep -c "^dapper-ldap-manual-"')" -ge 2 ] && break; sleep 1; done
+ALL=$(bk 'ls -t /b | grep "^dapper-ldap-manual-" | head -1')
+AM=$(bk "tar -xzOf /b/$ALL ./manifest")
+has "a request with no name backs up the whole server" "$AM" "scope=server"
+has "with the first directory" "$AM" "database1=dc=test,dc=lan"
+has "and the second" "$AM" "database2=dc=second,dc=lan"
+ok "the manifest is the first thing in the archive" "$(bk "tar -tzf /b/$ALL | head -1")" "./manifest"
+ls1() { cl 'ldapsearch -x -ZZ -LLL -H ldap://ldap.test -D cn=admin,'"$1"' -w adminpw -b '"$1"' "('"$2"')" dn'; }
+cl 'ldapadd -x -ZZ -H ldap://ldap.test -D cn=admin,dc=test,dc=lan -w adminpw <<EOF
+dn: cn=late,dc=test,dc=lan
+objectClass: person
+cn: late
+sn: Late
+EOF' >/dev/null
+cl 'ldapdelete -x -ZZ -H ldap://ldap.test -D cn=admin,dc=second,dc=lan -w adminpw cn=s1,dc=second,dc=lan' >/dev/null
+docker stop "$SRV" >/dev/null
+RV="-v $P-c:/etc/ldap/slapd.d -v $P-d:/var/lib/ldap -v $P-t:/etc/ldap/tls -v $P-h:/handoff -v $P-b:/backups"
+NONAME=$(docker run --rm $RV "$IMG" restore "$DIRF" 2>&1)
+has "a one-directory backup won't restore as a whole server" "$NONAME" "holds just one directory"
+has "and changes nothing" "$NONAME" "Nothing was changed"
+PRE0=$(bk 'ls /b | grep -c "^dapper-ldap-pre-restore-"' | tr -d ' ')
+WRONG=$(docker run --rm $RV "$IMG" restore "$ALL" dc=nope,dc=lan 2>&1)
+has "restoring a directory the backup doesn't have is refused" "$WRONG" "doesn't hold a directory called dc=nope,dc=lan"
+ok "and no state is saved for a refused restore" "$(bk 'ls /b | grep -c "^dapper-ldap-pre-restore-"' | tr -d ' ')" "$PRE0"
+ONE=$(docker run --rm $RV "$IMG" restore "$DIRF" dc=second,dc=lan 2>&1)
+has "one directory is restored by name" "$ONE" "restored dc=second,dc=lan"
+docker start "$SRV" >/dev/null
+for _ in $(seq 1 40); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$SRV")" = healthy ] && break; sleep 1; done
+has "the restored directory has its person back" "$(ls1 dc=second,dc=lan cn=s1)" "dn: cn=s1,dc=second,dc=lan"
+has "the other directory was not touched (its newer person is still there)" "$(ls1 dc=test,dc=lan cn=late)" "dn: cn=late,dc=test,dc=lan"
+docker stop "$SRV" >/dev/null
+WHOLE=$(docker run --rm $RV "$IMG" restore "$ALL" 2>&1)
+has "a whole-server backup restores the first directory" "$WHOLE" "restored dc=test,dc=lan"
+has "and the second, which has its own folder" "$WHOLE" "restored dc=second,dc=lan"
+docker start "$SRV" >/dev/null
+for _ in $(seq 1 40); do [ "$(docker inspect -f '{{.State.Health.Status}}' "$SRV")" = healthy ] && break; sleep 1; done
+has "after it both directories answer" "$(ls1 dc=second,dc=lan cn=s1)" "dn: cn=s1,dc=second,dc=lan"
+ok "and the first is back as it was at the backup (no late person)" "$(ls1 dc=test,dc=lan cn=late | grep -c '^dn:')" 0
+
 echo; echo "passed $PASS, failed $FAIL"; [ "$FAIL" = 0 ]
