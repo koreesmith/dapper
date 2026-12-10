@@ -10,11 +10,12 @@ const when = (iso: string) => new Date(iso).toLocaleString();
 const holds = (b: BackupItem) => b.directories.length === 0 ? "Unknown" : b.directories.map((d) => `${d.name || d.suffix} (${d.entries})`).join(", ");
 
 /** Backups of a Dapper-run directory server: list, back up now, download, and how to restore. */
-export function Backups({ unlocked }: { unlocked: boolean }) {
+export function Backups({ unlocked, host, ldapsPort }: { unlocked: boolean; host?: string; ldapsPort?: string }) {
   const [st, setSt] = useState<BackupsState | null>(null);
   const [err, setErr] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [pick, setPick] = useState("");
+  const [copyOf, setCopyOf] = useState(""); // suffix of the directory to copy to another server
   const [what, setWhat] = useState(""); // directory id for a backup of one directory, "" for the whole server
   const [only, setOnly] = useState(""); // base name of the one directory to restore, "" for everything in the backup
   const base = useRef<string>("");
@@ -103,7 +104,12 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
               {list.map((b) => (
                 <tr key={b.name}>
                   <td>{when(b.time)}</td><td>{KIND[b.kind]}</td><td>{holds(b)}</td><td>{size(b.size)}</td>
-                  <td>{unlocked ? <a href={api.backupUrl(b.name)}>Download</a> : <span className="sub">Unlock to download</span>}</td>
+                  <td>{unlocked ? (
+                    <>
+                      <a href={api.backupUrl(b.name)}>Download</a>
+                      {b.directories.map((d) => <div key={d.suffix}><a href={api.exportUrl(b.name, d.suffix)} aria-label={`Export ${d.name || d.suffix} as LDIF from the backup of ${when(b.time)}`}>Export {b.directories.length > 1 ? (d.name || d.suffix) + " " : ""}as LDIF</a></div>)}
+                    </>
+                  ) : <span className="sub">Unlock to download</span>}</td>
                 </tr>
               ))}
             </tbody>
@@ -111,6 +117,27 @@ export function Backups({ unlocked }: { unlocked: boolean }) {
         </div>
       )}
       {!unlocked && list.length > 0 && <p className="sub">Downloading a backup needs the server settings unlocked (below), because it contains every password hash.</p>}
+
+      {list.length > 0 && (
+        <details className="advanced">
+          <summary>Export a directory, or copy it to another server</summary>
+          <Notice kind="warn">An export holds every password hash of the directory. Keep the file private and delete it when you have used it.</Notice>
+          <p><strong>As a file.</strong> Choose <em>Only</em> a directory in <em>Back up</em> above, press <em>Back up now</em>, and use <em>Export as LDIF</em> on the new row (unlock the server settings first). The file has the directory's entries and password hashes as of that backup, and the directory itself is not changed. Anyone with directory manager access can load it into an empty database with <code>slapadd</code>.</p>
+          <p><strong>To another Dapper server.</strong> On that server open <em>Directories, Import from another server</em> and enter these (the directory manager's password is the one shown when the directory was created):</p>
+          <label>Directory
+            <select value={copyOf} onChange={(e) => setCopyOf(e.target.value)}>
+              <option value="">Choose…</option>
+              {(st.directories ?? []).map((d) => <option key={d.id} value={d.suffix}>{d.name}</option>)}
+            </select>
+          </label>
+          {copyOf && (
+            <pre className="code">{`Server address:  ldaps://${host || "<this server's address>"}:${ldapsPort || "636"}
+Manager account: cn=admin,${copyOf}
+Base name:       ${copyOf}`}</pre>
+          )}
+          <p className="sub">The other server must be able to reach this one on that port and trust its certificate. The import only reads from this directory, and can be run again to catch up before you switch over.</p>
+        </details>
+      )}
 
       {list.length > 0 && (
         <details className="advanced">

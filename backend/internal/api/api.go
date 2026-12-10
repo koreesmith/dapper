@@ -212,6 +212,7 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/admin/backups", s.serverAdmin((*Server).backupsGet))
 	mux.HandleFunc("POST /api/admin/backups", s.serverAdmin((*Server).backupsCreate))
 	mux.HandleFunc("GET /api/admin/backups/download", s.serverAdmin((*Server).backupsDownload))
+	mux.HandleFunc("GET /api/admin/backups/ldif", s.serverAdmin((*Server).backupsLDIF))
 	mux.HandleFunc("GET /api/admin/mail", s.serverAdmin((*Server).mailGet))
 	mux.HandleFunc("PUT /api/admin/mail", s.serverAdmin((*Server).mailPut))
 	mux.HandleFunc("POST /api/admin/mail/test", s.serverAdmin((*Server).mailTest))
