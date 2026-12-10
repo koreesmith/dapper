@@ -15,7 +15,7 @@ export interface Features {
   directories?: number;
 }
 export interface DirectoryChoice { id: string; name: string }
-export interface Me { dn: string; name: string; isAdmin: boolean; features: Features; directory?: { id: string; name: string; suffix: string } }
+export interface Me { dn: string; name: string; isAdmin: boolean; serverAdmin?: boolean; features: Features; directory?: { id: string; name: string; suffix: string } }
 
 export interface User {
   dn: string; username: string; name: string; email: string; phones: string[] | null;
@@ -336,6 +336,8 @@ export const api = {
   importStart: (b: ImportRequest) => req<{ started: boolean }>("/api/admin/directories/import", json("POST", { ...b, confirmed: true })),
   importStatus: () => req<ImportJob>("/api/admin/directories/import"),
   importDone: () => req<{ ok: boolean }>("/api/admin/directories/import", { method: "DELETE" }),
+  serverAdmins: () => req<{ directory: string; groupDN: string; isDefault: boolean; directories: DirectoryRow[] }>("/api/admin/server-admins"),
+  setServerAdmins: (directory: string, groupDN: string) => req<{ ok: boolean }>("/api/admin/server-admins", json("PUT", { directory, groupDN })),
   adminDirectories: () => req<DirectoriesState>("/api/admin/directories"),
   directoryPreview: (b: BundledRequest) => req<{ id: string; suffix: string; plan: string[] }>("/api/admin/directories/preview", json("POST", b)),
   directoryCreate: (b: BundledRequest) => req<NewDirectoryResult>("/api/admin/directories", json("POST", { ...b, confirmed: true })),

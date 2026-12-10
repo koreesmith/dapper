@@ -104,18 +104,18 @@ export function AdminGroupField({ s, patch, locked }: { s: SettingsIO; patch: Pa
   );
 }
 
-export function PasswordSessionFields({ s, patch }: { s: SettingsIO; patch: Patch }) {
+export function PasswordSessionFields({ s, patch, sharedLocked }: { s: SettingsIO; patch: Patch; sharedLocked?: boolean }) {
   const num = (v: string) => (v === "" ? 0 : Number(v));
   return (
     <>
       <Row label="Minimum password length" hint="Dapper enforces this in addition to your directory's own password rules.">
         <input type="number" min={1} max={128} value={s.password.minLength || ""} onChange={(e) => patch("password", { minLength: num(e.target.value) })} />
       </Row>
-      <Row label="Sign people out after" hint="Minutes without activity.">
-        <input type="number" min={1} value={s.session.idleMinutes || ""} onChange={(e) => patch("session", { idleMinutes: num(e.target.value) })} />
+      <Row label="Sign people out after" hint={sharedLocked ? "Minutes without activity. Shared by every directory: a server administrator sets it." : "Minutes without activity."}>
+        <input type="number" min={1} disabled={sharedLocked} value={s.session.idleMinutes || ""} onChange={(e) => patch("session", { idleMinutes: num(e.target.value) })} />
       </Row>
       <Row label="Always sign people out after" hint="Hours, even if they stay active.">
-        <input type="number" min={1} value={s.session.maxHours || ""} onChange={(e) => patch("session", { maxHours: num(e.target.value) })} />
+        <input type="number" min={1} disabled={sharedLocked} value={s.session.maxHours || ""} onChange={(e) => patch("session", { maxHours: num(e.target.value) })} />
       </Row>
     </>
   );

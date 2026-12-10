@@ -1,0 +1,44 @@
+# Several directories on one server
+
+A directory server that Dapper runs can hold more than one directory (for example `dc=example,dc=org` and
+`dc=example,dc=com`). Each one has its own people, groups, directory manager, service account and settings, and people
+choose theirs on the sign-in page. A server you run yourself is still one directory per Dapper.
+
+## Two kinds of administrator
+
+| | Can do |
+|---|---|
+| **Directory administrator** | Manage the people, groups, service accounts and settings of the directory they sign in to, and nothing in any other directory. |
+| **Server administrator** | Everything a directory administrator can, plus add, import and remove directories, and use the Server, Email, Migrate and backup pages, the certificate settings, and the server address and sign-in timeouts that every directory shares. |
+
+A server administrator is a member of one **designated group** in one directory, and is also an administrator of that
+directory. Out of the box the designated group is the **first directory's administrators group**, so a one-directory
+install has only the one kind of administrator, as before, and the person who ran setup is both.
+
+To change it, a server administrator opens **Directories, Server administrators**, picks a directory and a group in it,
+and saves. Dapper checks that the group exists and that you are in it (so you can't lock yourself out). Everyone else's
+server access ends until they sign in again, and then only members of the new group have it. A server administrator signs
+in to the directory the group is in, so that is where the server pages are reached.
+
+The server pages and calls refuse directory administrators in the browser and in the API.
+
+## Adding a directory
+
+**Directories, Add a directory** works only on a server Dapper runs, and needs the server settings unlocked on the Server
+page (the same login as for features and certificates). Dapper shows what it will do, then creates the database in a data
+folder of its own, a directory manager with a generated password (shown once), the containers, the first administrator
+and the chosen features.
+
+## Importing a domain from another server
+
+**Directories, Import from another server** reads an existing directory with its manager's name and password (used for the
+check and the copy only, never stored), shows what it found, works out where people, groups and administrators live for
+you to confirm, copies everything, and checks every entry. The directory is added to Dapper only if the check passes. The
+copy can be run again to catch up before you switch over, and nothing is ever deleted on either side.
+
+## Removing a directory
+
+Removing deletes everything in the directory after you type its name, and refuses the directory you are signed in to and
+the last one. The empty database stays on the server (deleting a database from a running OpenLDAP 2.6 crashed the server
+in testing, so Dapper never does it); adding the same domain later reuses it. The old directory manager password is
+changed when a directory is removed.

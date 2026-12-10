@@ -50,6 +50,7 @@ export function DirectoriesAdmin() {
           <button onClick={() => { setImporting(true); setDone(""); }}>Import from another server…</button>
         </div>
       )}
+      <ServerAdmins directories={st.directories} />
       {importing && <ImportDirectory onCancel={() => setImporting(false)} onFinished={() => { setImporting(false); load(); }} />}
       {adding && <AddForm onCancel={() => setAdding(false)} onCreated={(r) => { setAdding(false); setCreated(r); load(); }} />}
       {removing && <RemoveForm p={removing} onCancel={() => setRemoving(null)} onDone={(t) => { setRemoving(null); setDone(t); load(); }} />}
@@ -147,5 +148,36 @@ function RemoveForm({ p, onCancel, onDone }: { p: RemovePreview; onCancel: () =>
         <button className="danger" disabled={busy || !typed.trim()} onClick={go}>{busy ? "Removing…" : "Delete the directory"}</button>
       </div>
     </div>
+  );
+}
+
+/** Who the server administrators are: the members of one group in one directory. */
+function ServerAdmins({ directories }: { directories: { id: string; name: string; current: boolean }[] }) {
+  const [dir, setDir] = useState("");
+  const [group, setGroup] = useState("");
+  const [isDefault, setDefault] = useState(true);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { api.serverAdmins().then((r) => { setDir(r.directory); setGroup(r.groupDN); setDefault(r.isDefault); }).catch(() => {}); }, []);
+  const current = directories.find((d) => d.current)?.id;
+  const save = async () => {
+    setBusy(true); setMsg(null);
+    try { await api.setServerAdmins(dir, group); setDefault(false); setMsg({ ok: true, text: "Saved. Other people who were server administrators need to sign in again to keep that access." }); }
+    catch (x) { setMsg({ ok: false, text: (x as Error).message }); } finally { setBusy(false); }
+  };
+  return (
+    <details className="panel">
+      <summary><strong>Server administrators</strong></summary>
+      <p className="sub">Directory administrators manage the people and groups of their own directory. Server administrators also add and remove directories and reach the Server, Email and Migrate pages. They are the members of one group, who are also administrators of the directory it is in.{isDefault ? " Until you choose another, that is the first directory's administrators group." : ""}</p>
+      <label>Directory
+        <select value={dir} onChange={(e) => setDir(e.target.value)}>
+          {directories.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </label>
+      <label>Group<input value={group} onChange={(e) => setGroup(e.target.value)} placeholder="cn=server-admins,ou=groups,dc=example,dc=org" /></label>
+      {dir && current && dir !== current && <Notice kind="warn">You are signed in to a different directory. Sign in to that directory to make this change, or you would lose your own access.</Notice>}
+      {msg && <Notice kind={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
+      <div className="formactions"><button disabled={busy || !dir || !group.trim()} onClick={save}>Save</button></div>
+    </details>
   );
 }

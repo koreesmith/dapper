@@ -440,3 +440,41 @@ func TestRemoveDirectory(t *testing.T) {
 		t.Fatalf("the remaining directory should be the live view: %+v", g.Settings)
 	}
 }
+
+func TestServerAdminGroupDefaultsToTheFirstDirectorysAdmins(t *testing.T) {
+	s, _ := openIn(t, oldFile)
+	dir, group := s.ServerAdminGroup()
+	if dir != DefaultDirectoryID || group == "" || group != s.Get().Admin.GroupDN {
+		t.Fatalf("default: %q %q", dir, group)
+	}
+	cfg := s.Merge(s.Get().Settings)
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), dirFor("acme", "dc=acme,dc=com"))
+	if err := s.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetServerAdmins("nope", "cn=x"); err == nil {
+		t.Error("an unknown directory")
+	}
+	if err := s.SetServerAdmins("acme", " "); err == nil {
+		t.Error("no group")
+	}
+	if err := s.SetServerAdmins("acme", "cn=ops,ou=groups,dc=acme,dc=com"); err != nil {
+		t.Fatal(err)
+	}
+	if dir, group := s.ServerAdminGroup(); dir != "acme" || group != "cn=ops,ou=groups,dc=acme,dc=com" {
+		t.Fatalf("designated: %q %q", dir, group)
+	}
+	s2, _ := Open("")
+	if dir, group := s2.ServerAdminGroup(); dir != "acme" || group != "cn=ops,ou=groups,dc=acme,dc=com" {
+		t.Fatalf("after reload: %q %q", dir, group)
+	}
+	// Saving another directory's settings keeps the designation.
+	cfg = s2.Merge(s2.Get().Settings)
+	cfg.Password.MinLength = 11
+	if err := s2.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if dir, _ := s2.ServerAdminGroup(); dir != "acme" {
+		t.Fatal("a save must not reset the designation")
+	}
+}

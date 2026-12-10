@@ -27,6 +27,11 @@ type Settings struct {
 	// It is kept so the switch can be undone, until the migration is finished.
 	PreviousLDAP *LDAP `yaml:"previousLDAP,omitempty"`
 
+	// ServerAdmins says who may manage the server itself (directories, backups, email, certificates): the members of one
+	// group in one directory. Unset, it is the first directory's administrators group, so a single-directory install
+	// has one kind of administrator, as before.
+	ServerAdmins ServerAdmins `yaml:"-"`
+
 	// Directories are the directories Dapper manages; Dir names the one the flat fields below describe.
 	// Both are stored in settings.yaml's own shape (see directories.go), not through these tags.
 	Directories []Directory `yaml:"-"`
@@ -40,6 +45,12 @@ type Settings struct {
 	Session  Session  `yaml:"session"`
 	Unix     Unix     `yaml:"unix"`
 	Mail     Mail     `yaml:"mail"`
+}
+
+// ServerAdmins designates the group whose members are server administrators.
+type ServerAdmins struct {
+	Directory string `yaml:"directory,omitempty"`
+	GroupDN   string `yaml:"groupDN,omitempty"`
 }
 
 // Config is Settings plus process-level options that need a restart to change.

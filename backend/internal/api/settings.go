@@ -257,6 +257,12 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request, sess *sessi
 	if !ok {
 		return
 	}
+	// The server address and sign-in timeouts are shared by every directory: only a server administrator changes them.
+	if cur := s.c(); !sess.IsServer() && (cfg.LDAP.URL != cur.LDAP.URL || cfg.LDAP.StartTLS != cur.LDAP.StartTLS || cfg.LDAP.SkipVerify != cur.LDAP.SkipVerify ||
+		cfg.Session.IdleTimeout != cur.Session.IdleTimeout || cfg.Session.MaxAge != cur.Session.MaxAge) {
+		fail(w, http.StatusForbidden, "The server address and the sign-in timeouts are shared by every directory. Only a server administrator can change them.")
+		return
+	}
 	if err := cfg.Validate(); err != nil {
 		fail(w, http.StatusBadRequest, capitalize(err.Error())+".")
 		return

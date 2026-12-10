@@ -6,7 +6,7 @@ import { TrustedCertificate } from "./Connect";
 
 type Msg = { kind: "ok" | "error"; text: string } | null;
 
-export function Settings() {
+export function Settings({ serverAdmin = true }: { serverAdmin?: boolean }) {
   const [saved, setSaved] = useState<SettingsIO | null>(null);
   const [s, setS] = useState<SettingsIO | null>(null);
   const [locked, setLocked] = useState<Locked>({});
@@ -56,14 +56,14 @@ export function Settings() {
 
       <form className="panel" id="conn-form" onSubmit={save}>
         <h3>Directory connection</h3>
-        <ConnectionFields s={s} patch={patch} locked={locked} />
+        <ConnectionFields s={s} patch={patch} locked={serverAdmin ? locked : { ...locked, "ldap.url": true, "ldap.startTLS": true, "ldap.skipVerify": true }} />
         <h3>Where things live</h3>
         <LayoutFields s={s} patch={patch} locked={locked} />
         <AdminGroupField s={s} patch={patch} locked={locked} />
         <h3>Linux accounts</h3>
         <UnixFields s={s} patch={patch} />
         <h3>Passwords and sign-out</h3>
-        <PasswordSessionFields s={s} patch={patch} />
+        <PasswordSessionFields s={s} patch={patch} sharedLocked={!serverAdmin} />
         <AdvancedFields s={s} patch={patch} />
 
         <h3>Status</h3>
