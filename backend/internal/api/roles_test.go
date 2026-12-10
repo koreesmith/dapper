@@ -18,7 +18,7 @@ var serverRoutes = []string{
 	"GET /api/admin/directories/remove", "DELETE /api/admin/directories",
 	"POST /api/admin/directories/import/check", "POST /api/admin/directories/import",
 	"GET /api/admin/directories/import", "DELETE /api/admin/directories/import",
-	"GET /api/admin/server-admins", "PUT /api/admin/server-admins",
+	"GET /api/admin/server-admins", "PUT /api/admin/server-admins", "PUT /api/admin/directories/sign-in",
 	"GET /api/admin/backups", "POST /api/admin/backups", "GET /api/admin/backups/download",
 	"GET /api/admin/mail", "PUT /api/admin/mail", "POST /api/admin/mail/test",
 	"GET /api/admin/server/config", "POST /api/admin/server/preview", "POST /api/admin/server/apply",

@@ -51,6 +51,7 @@ export function DirectoriesAdmin() {
         </div>
       )}
       <ServerAdmins directories={st.directories} />
+      {st.directories.length > 1 && <SignInList hidden={st.hideList} onChanged={load} />}
       {importing && <ImportDirectory onCancel={() => setImporting(false)} onFinished={() => { setImporting(false); load(); }} />}
       {adding && <AddForm onCancel={() => setAdding(false)} onCreated={(r) => { setAdding(false); setCreated(r); load(); }} />}
       {removing && <RemoveForm p={removing} onCancel={() => setRemoving(null)} onDone={(t) => { setRemoving(null); setDone(t); load(); }} />}
@@ -178,6 +179,30 @@ function ServerAdmins({ directories }: { directories: { id: string; name: string
       {dir && current && dir !== current && <Notice kind="warn">You are signed in to a different directory. Sign in to that directory to make this change, or you would lose your own access.</Notice>}
       {msg && <Notice kind={msg.ok ? "ok" : "error"}>{msg.text}</Notice>}
       <div className="formactions"><button disabled={busy || !dir || !group.trim()} onClick={save}>Save</button></div>
+    </details>
+  );
+}
+
+/** Whether the sign-in page lists the directories, or asks people to type the name of theirs. */
+function SignInList({ hidden, onChanged }: { hidden: boolean; onChanged: () => void }) {
+  const [hide, setHide] = useState(hidden);
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setHide(hidden), [hidden]);
+  const change = async (show: boolean) => {
+    setHide(!show); setBusy(true); setErr("");
+    try { await api.setSignInList(!show); onChanged(); } catch (x) { setHide(show); setErr((x as Error).message); } finally { setBusy(false); }
+  };
+  return (
+    <details className="panel">
+      <summary><strong>Sign-in page</strong></summary>
+      <p className="sub">With two or more directories the sign-in page normally lists them, so people can choose theirs. Anyone who can reach the page can read that list. If the directories belong to different organisations, you may prefer to keep their names private: people then type the name of their directory instead.</p>
+      {err && <Notice kind="error">{err}</Notice>}
+      <label className="check">
+        <input type="checkbox" checked={!hide} disabled={busy} onChange={(e) => change(e.target.checked)} />
+        Show the list of directories on the sign-in page
+      </label>
+      {hide && <p className="sub">The list is hidden. Tell people the name of their directory (as shown in the table above, or its base name such as dc=example,dc=org); they type it when they sign in or ask for a password reset link.</p>}
     </details>
   );
 }

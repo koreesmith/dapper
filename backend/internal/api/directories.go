@@ -135,7 +135,24 @@ func (s *Server) directoriesGet(w http.ResponseWriter, _ *http.Request, sess *se
 		"enabled":     s.dapperRuns(),
 		"directories": list,
 		"unlocked":    sess.ConfigConn(configIdle) != nil,
+		"hideList":    s.store.Get().HideDirectoryList,
 	})
+}
+
+// signInListPut turns the public list of directory names on the sign-in page on or off. Server administrators only
+// (the route says so): it is a setting of the whole server, not of one directory.
+func (s *Server) signInListPut(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	var in struct{ HideList bool }
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		fail(w, http.StatusBadRequest, "Invalid request.")
+		return
+	}
+	if err := s.store.SetHideDirectoryList(in.HideList); err != nil {
+		fail(w, http.StatusInternalServerError, "Couldn't save that: "+err.Error()+".")
+		return
+	}
+	audit(sess, "directories.sign-in-list", map[bool]string{true: "hidden", false: "shown"}[in.HideList])
+	writeJSON(w, map[string]bool{"hideList": in.HideList})
 }
 
 // ---- adding ----

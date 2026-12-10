@@ -22,6 +22,18 @@ in to the directory the group is in, so that is where the server pages are reach
 
 The server pages and calls refuse directory administrators in the browser and in the API.
 
+## The sign-in page and the directory list
+
+With two or more directories the sign-in and forgot-password pages list the directories by name, so people can choose
+theirs. The list is public: anyone who can open the page can read it (names only, never domains or counts). That suits
+one organisation with several domains. If the directories belong to different organisations, a server administrator can
+turn the list off under **Directories, Sign-in page**. People then type the name of their directory instead. They can
+use its name as shown on the Directories page, its id, or its base name (`dc=example,dc=org`), in any letter case. The
+server answers a wrong name exactly as it answers a wrong password, the typed name is not remembered on the device, and
+the public endpoint says only that a name is needed. With one directory nothing is shown either way. Tell people the
+name of their directory when you hide the list. Note that a wrong name is still answered a little faster than a wrong
+password, as before, so the list is kept private from casual visitors, not from someone who measures response times.
+
 ## Adding a directory
 
 **Directories, Add a directory** works only on a server Dapper runs, and needs the server settings unlocked on the Server
