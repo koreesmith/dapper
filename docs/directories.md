@@ -42,3 +42,12 @@ Removing deletes everything in the directory after you type its name, and refuse
 the last one. The empty database stays on the server (deleting a database from a running OpenLDAP 2.6 crashed the server
 in testing, so Dapper never does it); adding the same domain later reuses it. The old directory manager password is
 changed when a directory is removed.
+
+## Backups and restore
+
+The server's backup holds the configuration and every directory, one file of data per directory. **Server, Backups**
+lists what each backup holds. **Back up** can be the whole server or just one directory; a one-directory backup is
+named for the directory, is kept and pruned on its own, and restores only that directory. The three restore commands
+the page shows gain the directory's base name when you choose to bring back one directory, and every other directory is
+left exactly as it is. Backups made before 3.0 restore as they always did. Details and a test plan are in
+[testing-backups.md](testing-backups.md).

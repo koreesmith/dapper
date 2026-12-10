@@ -141,9 +141,12 @@ export interface CertView { subject: string; issuer: string; notBefore: string; 
 export interface CAState { set: boolean; error?: string; cert?: CertView; pem?: string }
 export interface ConnectInfo { dapperRun: boolean; migrating?: boolean; host?: string; suffix?: string; ldapPort?: string; ldapsPort?: string; certificate?: string; cert?: CertView }
 
-export interface BackupItem { name: string; kind: "scheduled" | "manual" | "pre-restore"; time: string; size: number }
+export interface BackupItem {
+  name: string; kind: "scheduled" | "manual" | "pre-restore" | "directory"; time: string; size: number;
+  scope: "server" | "directory"; directories: { suffix: string; name?: string; entries: number }[];
+}
 export interface BackupsState {
-  enabled: boolean; message?: string; backups?: BackupItem[]; problem?: string; requested?: boolean;
+  enabled: boolean; message?: string; backups?: BackupItem[]; directories?: DirectoryRow[]; problem?: string; requested?: boolean;
   status?: { lastAttempt: number; lastSuccess: string; lastError: string; intervalHours: number; keep: number; dataBytes: number; diskFreeBytes: number; image: string };
 }
 
@@ -343,7 +346,7 @@ export const api = {
   directoryCreate: (b: BundledRequest) => req<NewDirectoryResult>("/api/admin/directories", json("POST", { ...b, confirmed: true })),
   directoryRemovePreview: (id: string) => req<RemovePreview>(`/api/admin/directories/remove?id=${encodeURIComponent(id)}`),
   directoryRemove: (id: string, confirm: string) => req<{ ok: boolean; note?: string }>("/api/admin/directories", json("DELETE", { id, confirm })),
-  backupNow: () => req<{ requested: boolean }>("/api/admin/backups", { method: "POST" }),
+  backupNow: (directory?: string) => req<{ requested: boolean }>("/api/admin/backups", json("POST", { directory })),
   backupUrl: (name: string) => `/api/admin/backups/download?name=${encodeURIComponent(name)}`,
   connectInfo: () => req<ConnectInfo>("/api/admin/connect"),
 

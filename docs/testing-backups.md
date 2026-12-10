@@ -139,7 +139,39 @@ server there (complete setup, or just start it), copy the file into its `/backup
 and run the restore commands. The configuration login and directory data come from the backup; the certificate there
 stays as it is, so machines will need to trust that server's certificate.
 
-## 8. Clean up
+## 8. A server with two directories
+
+Do this on the same test stack, after step 5. It needs the **Directories** page, so unlock the server settings first.
+
+1. **Add a second directory:** **Directories, Add a directory**, any name, `second.lan`. Save the manager password.
+   Add a person or two to each directory (sign in to the second one by choosing it on the sign-in page).
+2. **Server, Backups.** A **Back up** choice appears next to the button: **The whole server** and **Only <each directory>**.
+   Make a whole-server backup, then one of **Only** the second directory.
+3. **The list** has a **Holds** column. The whole-server row shows both directories with their entry counts; the
+   other row is kind **One directory** and shows only the second.
+4. **Restore only one directory.** Delete a person in the second directory and add one in the first. Under **Restore
+   from a backup** pick the whole-server backup, then under **Bring back** pick **Only <second directory>**. The command
+   gains the base name:
+
+   ```sh
+   $C stop openldap
+   $C run --rm openldap restore dapper-ldap-manual-<date>.tar.gz "dc=second,dc=lan"
+   $C up -d
+   ```
+
+   **Expect:** the second directory's person is back, and the person you added to the first is still there.
+5. **Restore everything** from the same backup (leave **Bring back** on **Everything**). **Expect:** both directories are
+   as they were at the backup, and the first directory's new person is gone.
+6. **A one-directory backup** can only bring back its own directory: its **Bring back** is fixed, and running its restore
+   without the base name is refused with the exact command to use instead. Nothing is changed.
+7. **Old backups still restore:** a backup file made by Dapper 2.x restores with the plain three commands.
+8. **Retention** is per directory: with `LDAP_BACKUP_KEEP=3` the newest three of each directory's own backups and the
+   newest three whole-server ones are kept; saved-before-restore ones are never removed.
+
+A directory backup is restored onto a directory the server already has. If you removed it in Dapper, add the same
+domain again first (the empty database is reused), then restore.
+
+## 9. Clean up
 
 ```sh
 $C down -v
