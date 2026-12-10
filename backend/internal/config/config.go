@@ -423,8 +423,21 @@ func (s *Store) Save(cfg *Config) error {
 	if err := c.Validate(); err != nil {
 		return err
 	}
+	return s.persist(&c)
+}
+
+// saveList persists a settings value whose directory list is already in its final form.
+func (s *Store) saveList(c *Config) error {
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	return s.persist(c)
+}
+
+// persist writes c to disk and makes it the live configuration (as the view of the first directory).
+func (s *Store) persist(c *Config) error {
 	if s.path != "" {
-		b, err := yaml.Marshal(forFile(&c))
+		b, err := yaml.Marshal(forFile(c))
 		if err != nil {
 			return err
 		}
@@ -440,11 +453,13 @@ func (s *Store) Save(cfg *Config) error {
 			return err
 		}
 	}
-	if c.Dir != c.Directories[0].ID {
-		c.applyDirectory(c.Directories[0])
+	live := *c
+	if len(live.Directories) > 0 && live.Dir != live.Directories[0].ID {
+		live.applyDirectory(live.Directories[0])
+		live.WithDefaults()
 	}
 	s.mu.Lock()
-	s.cfg = &c
+	s.cfg = &live
 	s.mu.Unlock()
 	return nil
 }

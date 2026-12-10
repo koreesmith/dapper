@@ -47,7 +47,7 @@ func twoDirectories(t *testing.T) *Server {
 	cfg.Directories[1].Name = "Beta"
 	cfg.Directories[1].Unix.UIDMin = 50000
 	cfg.Directories[1].Password.MinLength = 14
-	cfg.Mail = config.Mail{Enabled: true, Host: "localhost", PublicURL: "https://dapper.example.org"}
+	cfg.Mail = config.Mail{Enabled: true, Host: "localhost", From: "dapper@example.org", PublicURL: "https://dapper.example.org"}
 	// The flat fields are the first directory's view.
 	cfg.LDAP.BindDN, cfg.LDAP.BindPassword = cfg.Directories[0].BindDN, cfg.Directories[0].BindPassword
 	cfg.Users, cfg.Groups, cfg.Admin = cfg.Directories[0].Users, cfg.Directories[0].Groups, cfg.Directories[0].Admin

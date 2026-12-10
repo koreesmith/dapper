@@ -654,7 +654,7 @@ func (s *Server) runMigration(creds migCreds, suffix string, carry []migOverlay,
 
 	managerDN, managerPW, kept := chooseManager(suffix, creds, func() string { return generatePassword(24) })
 	s.migSet(func(j *migJob) { j.Phase = "Creating the directory on the new server" })
-	dbDN, err := createDatabase(cc, suffix, managerDN, managerPW)
+	dbDN, err := createDatabase(cc, suffix, managerDN, managerPW, firstDataDir)
 	if err != nil {
 		_, msg := friendlyOverlayError(err, "the directory")
 		s.migFail("Couldn't create the directory on the new server. " + msg)

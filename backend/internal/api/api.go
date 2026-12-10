@@ -34,7 +34,8 @@ type core struct {
 	remind   remindRuns               // the expiry reminders: what the last check of each directory did
 	sender   func(mail.Message) error // tests replace the real mail sender
 
-	mig        migState // a migration into a Dapper-run server, if one is under way
+	mig        migState   // a migration into a Dapper-run server, if one is under way
+	dirMu      sync.Mutex // one directory is added or removed at a time
 	setupMu    sync.Mutex
 	setupToken string // required for the setup wizard while Dapper is unconfigured
 }
@@ -195,6 +196,11 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/admin/service-accounts/password", s.admin((*Server).serviceAccountPassword))
 	mux.HandleFunc("POST /api/admin/service-accounts/test", s.admin((*Server).serviceAccountTestHandler))
 	mux.HandleFunc("DELETE /api/admin/service-account", s.admin((*Server).serviceAccountDelete))
+	mux.HandleFunc("GET /api/admin/directories", s.admin((*Server).directoriesGet))
+	mux.HandleFunc("POST /api/admin/directories/preview", s.admin((*Server).directoryPreview))
+	mux.HandleFunc("POST /api/admin/directories", s.admin((*Server).directoryCreate))
+	mux.HandleFunc("GET /api/admin/directories/remove", s.admin((*Server).directoryRemovePreview))
+	mux.HandleFunc("DELETE /api/admin/directories", s.admin((*Server).directoryRemove))
 	mux.HandleFunc("GET /api/admin/backups", s.admin((*Server).backupsGet))
 	mux.HandleFunc("POST /api/admin/backups", s.admin((*Server).backupsCreate))
 	mux.HandleFunc("GET /api/admin/backups/download", s.admin((*Server).backupsDownload))

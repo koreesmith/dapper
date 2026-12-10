@@ -397,3 +397,46 @@ func TestDirectoryOfPicksTheDirectoryHoldingTheName(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoveDirectory(t *testing.T) {
+	s, dir := openIn(t, oldFile)
+	cfg := s.Merge(s.Get().Settings)
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), dirFor("acme", "dc=acme,dc=com"))
+	if err := s.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Remove("nope"); err == nil {
+		t.Error("an unknown directory")
+	}
+	if err := s.Remove("acme"); err != nil {
+		t.Fatal(err)
+	}
+	if l := s.Directories(); len(l) != 1 || l[0].ID != DefaultDirectoryID {
+		t.Fatalf("after removing acme: %+v", l)
+	}
+	if err := s.Remove(DefaultDirectoryID); err == nil || !strings.Contains(err.Error(), "last") {
+		t.Fatalf("the last directory can't go: %v", err)
+	}
+	// It is gone from the file too.
+	s2, _ := Open("")
+	if len(s2.Directories()) != 1 {
+		t.Fatalf("reload: %+v", s2.Directories())
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "settings.yaml")); strings.Contains(string(b), "acme") {
+		t.Fatalf("the removed directory's account is still in the file:\n%s", b)
+	}
+
+	// Removing the first makes the next one the live view.
+	cfg = s2.Merge(s2.Get().Settings)
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), dirFor("acme", "dc=acme,dc=com"))
+	if err := s2.Save(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Remove(DefaultDirectoryID); err != nil {
+		t.Fatal(err)
+	}
+	g := s2.Get()
+	if g.Dir != "acme" || g.Users.BaseDN != "ou=People,dc=acme,dc=com" || g.LDAP.BindPassword != "p" {
+		t.Fatalf("the remaining directory should be the live view: %+v", g.Settings)
+	}
+}
