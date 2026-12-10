@@ -14,6 +14,7 @@ import (
 	"github.com/koreesmith/dapper/backend/internal/config"
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
 	"github.com/koreesmith/dapper/backend/internal/mail"
+	"github.com/koreesmith/dapper/backend/internal/passkeys"
 	"github.com/koreesmith/dapper/backend/internal/policy"
 	"github.com/koreesmith/dapper/backend/internal/resets"
 	"github.com/koreesmith/dapper/backend/internal/session"
@@ -33,6 +34,15 @@ type core struct {
 	resets   *resets.Store
 	remind   remindRuns               // the expiry reminders: what the last check of each directory did
 	sender   func(mail.Message) error // tests replace the real mail sender
+
+	pkOnce   sync.Once
+	pk       *passkeys.Store // registered passkeys (see passkeys.go)
+	pkChal   *pkChallenges
+	pkErr    error
+	pkByDN   func(s *Server, dn string) (pkPerson, error) // tests replace the directory lookups
+	pkByUUID func(s *Server, uuid string) (pkPerson, error)
+	pwCheck  func(dn, password string) (bool, error)                         // tests replace the password check
+	pkAccess func(sc *Server, dn string) (isAdmin, isServer bool, err error) // and the access check
 
 	mig        migState    // a migration into a Dapper-run server, if one is under way
 	imp        importState // an import into a new directory, if one is under way
@@ -123,6 +133,15 @@ type handler func(*Server, http.ResponseWriter, *http.Request, *session.Session)
 func (s *Server) Handler(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("GET /api/passkeys/status", s.passkeyStatus)
+	mux.HandleFunc("POST /api/passkeys/login/begin", s.passkeyLoginBegin)
+	mux.HandleFunc("POST /api/passkeys/login/finish", s.passkeyLoginFinish)
+	mux.HandleFunc("GET /api/me/passkeys", s.user((*Server).passkeysList))
+	mux.HandleFunc("POST /api/me/passkeys/begin", s.user((*Server).passkeyAddBegin))
+	mux.HandleFunc("POST /api/me/passkeys/finish", s.user((*Server).passkeyAddFinish))
+	mux.HandleFunc("DELETE /api/me/passkeys", s.user((*Server).passkeyRemove))
+	mux.HandleFunc("GET /api/admin/user/passkeys", s.admin((*Server).passkeysAdminGet))
+	mux.HandleFunc("DELETE /api/admin/user/passkeys", s.admin((*Server).passkeysAdminRemoveAll))
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("GET /api/directories", s.directoriesList)
 	mux.HandleFunc("GET /api/me", s.user((*Server).me))
@@ -408,26 +427,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		failed()
 		return
 	}
-	isAdmin, err := svc.IsMember(sc.c().Admin.GroupDN, dn)
+	isAdmin, isServer, err := s.accessOf(svc, sc, dirID, dn)
 	if err != nil {
 		log.Printf("login: admin group check: %v", err)
 		fail(w, http.StatusBadGateway, "Could not determine your access level. Contact your administrator.")
 		return
-	}
-
-	// A server administrator is a directory administrator who is also in the designated group, in the directory
-	// that group belongs to.
-	isServer := false
-	if isAdmin {
-		srvDir, srvGroup := s.store.ServerAdminGroup()
-		if srvDir == dirID && srvGroup != "" {
-			if strings.EqualFold(srvGroup, sc.c().Admin.GroupDN) {
-				isServer = true
-			} else if isServer, err = svc.IsMember(srvGroup, dn); err != nil {
-				log.Printf("login: server administrators check: %v", err)
-				isServer = false
-			}
-		}
 	}
 
 	// 2. Verify the password by binding as the user on a fresh connection,
@@ -447,9 +451,41 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.limit.reset(ipKey, userKey)
+	s.openSession(w, r, sc, dirID, dn, isAdmin, isServer, conn, "")
+}
+
+// accessOf says whether a person is an administrator of their directory and whether they are a server administrator:
+// a directory administrator who is also in the designated group, in the directory that group belongs to. Only a
+// failure to find out whether they are a directory administrator is an error.
+func (s *Server) accessOf(svc *ldapclient.Client, sc *Server, dirID, dn string) (isAdmin, isServer bool, err error) {
+	isAdmin, err = svc.IsMember(sc.c().Admin.GroupDN, dn)
+	if err != nil || !isAdmin {
+		return false, false, err
+	}
+	srvDir, srvGroup := s.store.ServerAdminGroup()
+	if srvDir == dirID && srvGroup != "" {
+		if strings.EqualFold(srvGroup, sc.c().Admin.GroupDN) {
+			isServer = true
+		} else if isServer, err = svc.IsMember(srvGroup, dn); err != nil {
+			log.Printf("login: server administrators check: %v", err)
+			isServer = false
+		}
+	}
+	return isAdmin, isServer, nil
+}
+
+// openSession starts a session for a person who has proved who they are, sets the cookie and answers with who they
+// are. conn is the connection bound as them, or nil when they signed in without a password (a passkey); nothing
+// depends on it, because every action runs as the service account after Dapper's own checks. via names the way they
+// signed in, for the activity record ("" for a password).
+func (s *Server) openSession(w http.ResponseWriter, r *http.Request, sc *Server, dirID, dn string, isAdmin, isServer bool, conn *ldapclient.Client, via string) {
 	sess := s.sessions.Create(dn, isAdmin, dirID, conn)
 	sess.SetServer(isServer)
-	audit(sess, "login", dn)
+	if via == "" {
+		audit(sess, "login", dn)
+	} else {
+		audit(sess, "login", dn, "via", via)
+	}
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: sess.ID, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		Secure:  s.secureCookie(r),
@@ -494,7 +530,7 @@ func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session.Sessio
 			"defaultShell":      s.c().Unix.DefaultShell,
 		},
 	}
-	if e, err := sess.Conn.Get(sess.DN); err == nil {
+	if e := s.ownEntry(sess); e != nil {
 		for _, a := range []string{"displayName", "cn", "uid"} {
 			if v := e.Attrs[a]; len(v) > 0 {
 				out["name"] = v[0]
@@ -503,6 +539,26 @@ func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session.Sessio
 		}
 	}
 	writeJSON(w, out)
+}
+
+// ownEntry reads the signed-in person's own entry: as them when the session has a connection bound as them, else with
+// the service account (a passkey sign-in has no password to bind with).
+func (s *Server) ownEntry(sess *session.Session) *ldapclient.Entry {
+	if sess.Conn != nil {
+		if e, err := sess.Conn.Get(sess.DN); err == nil {
+			return e
+		}
+		return nil
+	}
+	svc, err := s.svc()
+	if err != nil {
+		return nil
+	}
+	defer svc.Close()
+	if e, err := svc.Get(sess.DN); err == nil {
+		return e
+	}
+	return nil
 }
 
 // rootDN is the top of the directory tree shown in the Advanced browser: the
