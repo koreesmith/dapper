@@ -4,6 +4,26 @@
 
 Work in progress.
 
+### Several directories on one server
+- A server Dapper runs can hold more than one directory, each with its own people, groups, directory manager, service
+  accounts and settings. People pick theirs on the sign-in page (the list can be hidden, and then they type its name).
+  **Directories, Add a directory** creates one; removing one empties it and takes it out of Dapper (the empty database
+  stays on the server). A server you run yourself is still one directory per Dapper. See
+  [docs/directories.md](docs/directories.md).
+- **Server administrators** are a separate role from directory administrators: the members of one designated group
+  (the first directory's administrators, until you change it). Only they use the Server, Email, Migrate, Directories
+  and backup pages. Directory administrators manage their own directory and nothing else.
+- Activity, service accounts, the Server page, password reset links, expiry reminders and backups all follow the
+  directory. Backups can be of the whole server or of one directory, and one directory can be restored on its own.
+- **Export a directory** as LDIF, or copy it to another server.
+
+### Upgrading from 2.x
+- Back up the data volume first. The settings file is read as before and rewritten as a list of directories the first
+  time it is saved; the 2.x file is kept beside it as `settings.yaml.2x`. Everyone is signed out once. Rebuild the
+  directory server image so it has the new helper scripts and the `dapper` schema, before adding a directory or
+  making a per-directory backup. Passkeys need Dapper's web address (Email page) set to a name on https. See
+  [docs/upgrading.md](docs/upgrading.md).
+
 ### End dates
 - An account can have a last day, and so can a membership of a group. The day after, a check that runs every few hours
   (and has a **Check now** button on the Email page) suspends the account the way the directory suspends people, or
