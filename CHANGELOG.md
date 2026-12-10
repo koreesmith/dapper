@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.0.0
+
+Work in progress.
+
 ## 2.1.0
 
 ### Email
