@@ -33,6 +33,32 @@ var directoryRoutes = []string{
 	"GET /api/admin/users", "GET /api/admin/groups", "GET /api/admin/settings", "GET /api/admin/audit",
 	"GET /api/admin/service-accounts", "GET /api/admin/connect", "GET /api/admin/children",
 	"POST /api/admin/mail/reminders",
+	"GET /api/admin/user/passkeys?dn=uid=x,ou=People,dc=b,dc=com", "DELETE /api/admin/user/passkeys?dn=uid=x,ou=People,dc=b,dc=com",
+}
+
+// signedInRoutes need a signed-in person and nothing more.
+var signedInRoutes = []string{
+	"GET /api/me/passkeys", "POST /api/me/passkeys/begin", "POST /api/me/passkeys/finish", "DELETE /api/me/passkeys?id=x",
+}
+
+func TestPasskeyRoutesNeedASession(t *testing.T) {
+	s := twoDirectories(t)
+	for _, route := range signedInRoutes {
+		m, p, _ := strings.Cut(route, " ")
+		if w := callRole(t, s, "-", false, false, m, p); w.Code != http.StatusUnauthorized {
+			t.Errorf("%s: signed out must be refused, got %d", route, w.Code)
+		}
+		if w := callRole(t, s, "b", false, false, m, p); w.Code == http.StatusUnauthorized || w.Code == http.StatusForbidden {
+			t.Errorf("%s: an ordinary signed-in person must be allowed, got %d %s", route, w.Code, w.Body)
+		}
+	}
+	// signing in with a passkey is for people who are not signed in yet
+	for _, route := range []string{"GET /api/passkeys/status", "POST /api/passkeys/login/begin"} {
+		m, p, _ := strings.Cut(route, " ")
+		if w := callRole(t, s, "-", false, false, m, p); w.Code == http.StatusUnauthorized || w.Code == http.StatusForbidden {
+			t.Errorf("%s must work signed out, got %d", route, w.Code)
+		}
+	}
 }
 
 func callRole(t *testing.T, s *Server, dir string, admin, server bool, method, path string) *httptest.ResponseRecorder {

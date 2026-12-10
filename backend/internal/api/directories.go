@@ -436,6 +436,11 @@ func (s *Server) directoryRemove(w http.ResponseWriter, r *http.Request, sess *s
 		return
 	}
 	ended := s.sessions.RevokeDirectory(d.ID)
+	if st, _, err := s.passkeys(); err == nil {
+		if err := st.ForgetDirectory(d.ID); err != nil {
+			log.Printf("passkeys: couldn't forget the removed directory's passkeys: %v", err)
+		}
+	}
 
 	// The old directory manager password must not keep working on the empty database.
 	note := ""
