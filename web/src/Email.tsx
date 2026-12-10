@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, MailSettings, ReminderStatus } from "./api";
+import { EndDatesPanel } from "./EndDates";
 import { Notice } from "./ui";
 import { EmailWording } from "./EmailWording";
 
@@ -119,6 +120,7 @@ export function Email() {
           }}>Check now</button>
         </div>
       </div>
+      <EndDatesPanel />
       <EmailWording />
     </div>
   );

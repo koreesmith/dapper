@@ -3,6 +3,7 @@ import { api, GroupDetail as Group, GroupKind, GroupPage, User } from "./api";
 import { go, href } from "./router";
 import { Modal, Notice } from "./ui";
 import { ChangeGroupID, GroupChecker } from "./GroupIDs";
+import { EndDateEditor, EndDateInput } from "./EndDates";
 
 export const KIND_LABEL: Record<GroupKind, string> = { shared: "Group", linux: "Linux group", personal: "Personal group" };
 const KIND_HELP: Record<GroupKind, string> = {
@@ -104,6 +105,7 @@ export function GroupDetail({ dn }: { dn: string }) {
   const [confirm, setConfirm] = useState(false);
   const [changeID, setChangeID] = useState(false);
   const [done, setDone] = useState("");
+  const [memberEnd, setMemberEnd] = useState("");
   const load = () => api.group(dn).then((d) => { setG(d); setErr(""); }).catch((x) => setErr((x as Error).message));
   useEffect(() => { setG(null); load(); }, [dn]);
 
@@ -128,25 +130,27 @@ export function GroupDetail({ dn }: { dn: string }) {
 
       <div className="panel">
         <h3>Add someone</h3>
+        <EndDateInput value={memberEnd} onChange={setMemberEnd} label="Membership ends on" hint="Set this first, then choose the person. Leave it empty for no end date." />
         <MemberPicker existing={[...g.members, ...g.primaryMembers].map((m) => m.dn.toLowerCase())} onPick={async (u) => {
-          try { await api.addMember(dn, u.dn); await load(); } catch (x) { setErr((x as Error).message); }
+          try { await api.addMember(dn, u.dn, memberEnd); setMemberEnd(""); await load(); } catch (x) { setErr((x as Error).message); }
         }} />
       </div>
 
       <h3>Members</h3>
       <table className="users">
-        <thead><tr><th>Member</th><th>Username</th><th /></tr></thead>
+        <thead><tr><th>Member</th><th>Username</th><th>Membership ends</th><th /></tr></thead>
         <tbody>
           {g.members.map((m) => (
             <tr key={m.dn || m.username}>
               <td>{m.dn ? <a className="rowlink" href={href("#/person", m.dn)}>{m.name}</a> : <span title="No account with this username was found">{m.name}</span>}</td>
               <td>{m.username}</td>
+              <td>{m.dn && m.username ? <EndDateEditor current={m.endDate} what={m.name} onSave={async (d) => { await api.setMemberEnd(dn, m.dn, d); await load(); }} /> : null}</td>
               <td className="right">{m.dn && <button onClick={async () => {
                 try { await api.removeMember(dn, m.dn); await load(); } catch (x) { setErr((x as Error).message); }
               }}>Remove</button>}</td>
             </tr>
           ))}
-          {g.members.length === 0 && <tr><td colSpan={3} className="empty">No members listed.</td></tr>}
+          {g.members.length === 0 && <tr><td colSpan={4} className="empty">No members listed.</td></tr>}
         </tbody>
       </table>
 

@@ -32,6 +32,7 @@ type core struct {
 	sessions *session.Store
 	limit    *limiter
 	resets   *resets.Store
+	ends     endRuns                  // the end date checks: what the last check of each directory did
 	remind   remindRuns               // the expiry reminders: what the last check of each directory did
 	sender   func(mail.Message) error // tests replace the real mail sender
 
@@ -93,6 +94,7 @@ func New(store *config.Store, pol *policy.Policy) *Server {
 		s.setupToken = newSetupToken()
 	}
 	go s.reminderLoop()
+	go s.lifecycleLoop()
 	if l, err := auditrec.Open(cfg.DataDir); err != nil {
 		log.Printf("the activity record couldn't be opened (%v); actions are still written to this log", err)
 	} else {
@@ -240,6 +242,11 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("POST /api/admin/mail/templates/preview", s.serverAdminFor((*Server).emailTemplatePreview))
 	mux.HandleFunc("POST /api/admin/mail/templates/test", s.serverAdminFor((*Server).emailTemplateTest))
 	mux.HandleFunc("POST /api/admin/mail/reminders", s.admin((*Server).remindersRunNow))
+	mux.HandleFunc("GET /api/admin/lifecycle", s.admin((*Server).lifecycleGet))
+	mux.HandleFunc("PUT /api/admin/lifecycle", s.admin((*Server).lifecyclePut))
+	mux.HandleFunc("POST /api/admin/lifecycle/run", s.admin((*Server).lifecycleRun))
+	mux.HandleFunc("PUT /api/admin/user/end", s.admin((*Server).putUserEnd))
+	mux.HandleFunc("PUT /api/admin/group/member/end", s.admin((*Server).putMemberEnd))
 	mux.HandleFunc("POST /api/admin/settings/check", s.admin((*Server).checkSettings))
 	mux.HandleFunc("POST /api/admin/settings/containers", s.admin((*Server).createContainer))
 	mux.HandleFunc("GET /api/admin/server/config", s.serverAdminFor((*Server).serverGet))

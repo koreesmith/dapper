@@ -170,6 +170,8 @@ func TestPeopleGroupsAndPhotosRefuseOtherDirectories(t *testing.T) {
 		{"GET", "/api/admin/group?dn=cn=g,ou=Group,dc=b,dc=com"},
 		{"DELETE", "/api/admin/group?dn=cn=g,ou=Group,dc=b,dc=com"},
 		{"POST", "/api/admin/group/members?dn=cn=g,ou=Group,dc=b,dc=com&member=uid=x," + bPeople},
+		{"PUT", "/api/admin/user/end?dn=uid=x," + bPeople},
+		{"PUT", "/api/admin/group/member/end?dn=cn=g,ou=Group,dc=b,dc=com&member=uid=x," + bPeople},
 	} {
 		w := call(t, s, "a", c.method, c.target, `{}`)
 		if w.Code != http.StatusBadRequest && w.Code != http.StatusForbidden {

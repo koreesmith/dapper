@@ -80,6 +80,14 @@ function Schemas({ cfg, ask }: { cfg: ServerConfig; ask: Ask }) {
           <button onClick={() => ask("Add SSH key support", { kind: "schema.sshkeys" })}>Add SSH key support…</button>
         </>
       )}
+      {cfg.endDatesSchema ? (
+        <p><span className="badge on">Member end dates supported</span> Groups can keep an end date for each member.</p>
+      ) : (
+        <>
+          <p><span className="badge off">Member end dates not supported yet</span> To give people an end date in a group, the server needs Dapper's small schema. Account end dates work without it.</p>
+          <button onClick={() => ask("Add member end date support", { kind: "schema.enddates" })}>Add member end date support…</button>
+        </>
+      )}
     </div>
   );
 }

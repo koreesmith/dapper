@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, BulkResult, GroupSummary } from "./api";
 import { Modal, Notice } from "./ui";
+import { EndDateInput } from "./EndDates";
 
-export type BulkAction = "suspend" | "restore" | "delete" | "addGroup" | "removeGroup";
+export type BulkAction = "suspend" | "restore" | "delete" | "addGroup" | "removeGroup" | "setEnd";
 
 const TITLES: Record<BulkAction, string> = {
-  suspend: "Suspend", restore: "Restore", delete: "Delete", addGroup: "Add to a group", removeGroup: "Remove from a group",
+  suspend: "Suspend", restore: "Restore", delete: "Delete", addGroup: "Add to a group", removeGroup: "Remove from a group", setEnd: "Set an end date for",
 };
 
 const shortName = (dn: string) => { const f = dn.split(",")[0]; return f.slice(f.indexOf("=") + 1); };
@@ -15,6 +16,7 @@ export function BulkDialog({ action, dns, onClose, onDone }: { action: BulkActio
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [group, setGroup] = useState("");
   const [typed, setTyped] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [result, setResult] = useState<BulkResult | null>(null);
@@ -25,7 +27,7 @@ export function BulkDialog({ action, dns, onClose, onDone }: { action: BulkActio
   const who = `${n} ${n === 1 ? "person" : "people"}`;
   const run = async () => {
     setBusy(true); setErr("");
-    try { setResult(await api.bulkUsers(action, dns, group, action === "delete")); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
+    try { setResult(await api.bulkUsers(action, dns, group, action === "delete", endDate)); } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
   const ready = (!needsGroup || group !== "") && (action !== "delete" || typed.trim().toLowerCase() === "delete");
 
@@ -51,6 +53,10 @@ export function BulkDialog({ action, dns, onClose, onDone }: { action: BulkActio
             {groups.map((g) => <option key={g.dn} value={g.dn}>{g.name}</option>)}
           </select>
         </label>
+      )}
+      {(action === "addGroup" || action === "setEnd") && (
+        <EndDateInput value={endDate} onChange={setEndDate} label={action === "setEnd" ? "Account ends on" : "Membership ends on"}
+          hint={action === "setEnd" ? "Leave it empty to remove any end date they have." : undefined} />
       )}
       {action === "delete" && <label>Type <strong>delete</strong> to confirm<input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" /></label>}
       {err && <Notice kind="error">{err}</Notice>}

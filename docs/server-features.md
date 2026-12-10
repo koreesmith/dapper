@@ -86,7 +86,7 @@ Once unlocked, the Server page also shows and manages these. Every change is pre
 `<dataDir>/backups/` first, and needs your approval, like the overlays above.
 
 - **Schemas.** Lists what the server has loaded. If your server doesn't understand SSH public keys, *Add SSH key
-  support* adds the standard OpenSSH `openssh-lpk` schema (needed for the SSH keys option under Linux accounts).
+  support* adds the standard OpenSSH `openssh-lpk` schema (needed for the SSH keys option under Linux accounts). *Add member end date support* adds Dapper's small `dapper` schema (see [end-dates.md](end-dates.md)).
   Schemas can't be removed while the server runs.
 - **Search speed (indexes).** Shows the indexes and lets you add one (exact, contains, exists, sounds-like) or remove
   one. The indexes the server needs itself (`objectClass`, `entryCSN`, `entryUUID`) can't be removed here. Adding an index

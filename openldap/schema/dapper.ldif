@@ -1,0 +1,5 @@
+dn: cn=dapper,cn=schema,cn=config
+objectClass: olcSchemaConfig
+cn: dapper
+olcAttributeTypes: ( 2.25.87821971316296122615289055636088069088.1 NAME 'dapperMemberEnd' DESC 'A group member and the last day of their membership, written as a date and the uid of the member, such as 2027-01-31 ann' EQUALITY caseExactMatch SUBSTR caseExactSubstringsMatch SYNTAX 1.3.6.1.4.1.1466.115.121.1.15 )
+olcObjectClasses: ( 2.25.87821971316296122615289055636088069088.2 NAME 'dapperTimedGroup' DESC 'A group some of whose members have an end date' SUP top AUXILIARY MAY dapperMemberEnd )

@@ -42,7 +42,7 @@ has "wrong password is refused" "$(cl 'ldapwhoami -x -D cn=config-admin,cn=confi
 MODS=$(cl 'ldapsearch $CFG -LLL -ZZ -H ldap://ldap.test -b "cn=module{0},cn=config" olcModuleLoad')
 for m in memberof refint ppolicy unique auditlog lastbind syncprov back_mdb; do has "module $m is loaded" "$MODS" "$m"; done
 SCH=$(cl 'ldapsearch $CFG -LLL -ZZ -H ldap://ldap.test -b "cn=schema,cn=config" -s one dn')
-for s in core cosine inetorgperson nis openssh-lpk; do has "schema $s is present" "$SCH" "$s"; done
+for s in core cosine inetorgperson nis openssh-lpk dapper; do has "schema $s is present" "$SCH" "$s"; done
 
 # Adding the directory database through cn=config is how Dapper's guided setup will create it.
 cl 'ldapadd $CFG -ZZ -H ldap://ldap.test <<EOF

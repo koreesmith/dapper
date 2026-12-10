@@ -89,6 +89,7 @@ export function UserList() {
           <button onClick={() => setBulk("restore")}>Restore</button>
           <button onClick={() => setBulk("addGroup")}>Add to group…</button>
           <button onClick={() => setBulk("removeGroup")}>Remove from group…</button>
+          <button onClick={() => setBulk("setEnd")}>Set end date…</button>
           <button className="danger" onClick={() => setBulk("delete")}>Delete…</button>
           <span className="spacer" />
           <button className="plain" onClick={() => setPicked([])}>Clear selection</button>

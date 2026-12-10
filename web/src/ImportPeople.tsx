@@ -63,7 +63,7 @@ export function ImportPeople() {
     <div className="page narrow">
       <p><a href="#/people">← Back to people</a></p>
       <h2>Import people from a file</h2>
-      <p className="sub">Use a CSV file (you can export one from a spreadsheet) with a header row. Needed columns: <strong>first name</strong> and <strong>last name</strong>. Optional: email, phone, mobile, title, department, username (otherwise first.last is used), password (otherwise a temporary one is made). Up to 500 people at a time.</p>
+      <p className="sub">Use a CSV file (you can export one from a spreadsheet) with a header row. Needed columns: <strong>first name</strong> and <strong>last name</strong>. Optional: email, phone, mobile, title, department, end date (as 2027-01-31, the last day of the account), username (otherwise first.last is used), password (otherwise a temporary one is made). Up to 500 people at a time.</p>
       <div className="panel">
         <label>Choose a file
           <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { setCsv(await f.text()); setCheck(null); } }} />

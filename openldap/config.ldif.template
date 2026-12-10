@@ -42,6 +42,7 @@ include: file:///etc/ldap/schema/cosine.ldif
 include: file:///etc/ldap/schema/inetorgperson.ldif
 include: file:///etc/ldap/schema/nis.ldif
 include: file:///usr/share/dapper-ldap/schema/openssh-lpk.ldif
+include: file:///usr/share/dapper-ldap/schema/dapper.ldif
 
 # Everything needs an encrypted connection: no passwords or entries travel in the clear.
 dn: olcDatabase={-1}frontend,cn=config

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { EndDateInput } from "./EndDates";
 import { api, Attrs, GroupSummary, Me, Unit } from "./api";
 import { unitLabel } from "./Units";
 import { Notice, SecretBox } from "./ui";
@@ -14,6 +15,7 @@ export function NewPerson({ me }: { me: Me }) {
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [title, setTitle] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [mode, setMode] = useState<"generate" | "set">("generate");
   const [password, setPassword] = useState("");
   const [home, setHome] = useState("");
@@ -55,7 +57,7 @@ export function NewPerson({ me }: { me: Me }) {
       if (me.features.sshKeys && sshKey.trim()) attrs.sshPublicKey = [sshKey.trim()];
     }
     try {
-      const r = await api.createPerson({ username, attrs, password: mode === "set" ? password : undefined, groups: chosen, ou: ou || undefined, sendWelcome: welcomeOn });
+      const r = await api.createPerson({ username, attrs, password: mode === "set" ? password : undefined, groups: chosen, ou: ou || undefined, sendWelcome: welcomeOn, endDate: endDate || undefined });
       setCreated({ dn: r.dn, username: r.username, pw: r.temporaryPassword, welcome: r.welcome });
     } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
   };
@@ -75,7 +77,7 @@ export function NewPerson({ me }: { me: Me }) {
           <div className="formactions">
             <a className="btn primary" href={href("#/person", created.dn)}>View account</a>
             <a className="btn" href="#/people" onClick={() => setCreated(null)}>Back to people</a>
-            <button onClick={() => { setCreated(null); setFirst(""); setLast(""); setEmail(""); setPhone(""); setTitle(""); setPassword(""); setUsernameEdited(false); setHomeEdited(false); setUid(""); setSshKey(""); setChosen([]); }}>Add another</button>
+            <button onClick={() => { setCreated(null); setFirst(""); setLast(""); setEmail(""); setPhone(""); setTitle(""); setEndDate(""); setPassword(""); setUsernameEdited(false); setHomeEdited(false); setUid(""); setSshKey(""); setChosen([]); }}>Add another</button>
           </div>
         </div>
       </div>
@@ -101,6 +103,7 @@ export function NewPerson({ me }: { me: Me }) {
           <label>Phone<input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
         </div>
         <label>Job title<input value={title} onChange={(e) => setTitle(e.target.value)} /></label>
+        <EndDateInput value={endDate} onChange={setEndDate} label="Account ends on" hint="The day after, the account is suspended. Nothing is deleted." />
 
         {units.length > 1 && (
           <label>Unit

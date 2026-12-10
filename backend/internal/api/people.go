@@ -6,9 +6,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/koreesmith/dapper/backend/internal/config"
 	"github.com/koreesmith/dapper/backend/internal/ldapclient"
+	"github.com/koreesmith/dapper/backend/internal/lifecycle"
 	"github.com/koreesmith/dapper/backend/internal/policy"
 	"github.com/koreesmith/dapper/backend/internal/session"
 	"github.com/koreesmith/dapper/backend/internal/users"
@@ -113,7 +115,7 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, sess *session.S
 	}
 	var resp map[string]any
 	if !s.withSvc(w, func(c *ldapclient.Client) error {
-		e, err := c.GetAttrs(dn, append([]string{"*"}, "pwdAccountLockedTime"))
+		e, err := c.GetAttrs(dn, append([]string{"*"}, "pwdAccountLockedTime", endsAttr))
 		if err != nil {
 			return err
 		}
@@ -133,6 +135,15 @@ func (s *Server) getUser(w http.ResponseWriter, r *http.Request, sess *session.S
 			"isSelf":    strings.EqualFold(dn, sess.DN),
 			"fields":    s.fieldValues(e, func(policy.Field) bool { return true }),
 			"groups":    groups,
+		}
+		if end, ok := endOf(e); ok {
+			resp["endDate"] = end.Format(lifecycle.Layout)
+		}
+		ends := s.memberEnds(c)
+		for i := range groups {
+			if d, ok := ends[strings.ToLower(groups[i].DN)][strings.ToLower(u.Username)]; ok {
+				groups[i].EndDate = d.Format(lifecycle.Layout)
+			}
 		}
 		return nil
 	}) {
@@ -345,6 +356,7 @@ type newPerson struct {
 	Password string   // empty: generate a temporary one
 	Groups   []string // DNs of groups to join
 	OU       string   // DN of the unit to create the account in; empty for the people container
+	EndDate  string   // the last day of the account, as 2027-01-31; empty for none
 }
 
 type createdPerson struct {
@@ -372,6 +384,9 @@ func (s *Server) validatePerson(cfg *config.Config, in newPerson) (string, map[s
 	}
 	if in.OU != "" && !s.inPeopleTree(in.OU) {
 		return "", nil, validationError("People can only be created in the people container or a unit inside it.")
+	}
+	if _, err := parseEnd(in.EndDate); err != nil {
+		return "", nil, err
 	}
 	return username, attrs, nil
 }
@@ -405,6 +420,11 @@ func (s *Server) createPerson(c *ldapclient.Client, cfg *config.Config, in newPe
 			return nil, err
 		}
 	}
+	if end, _ := parseEnd(in.EndDate); end != nil {
+		if err := s.setEnd(c, dn, end); err != nil {
+			return nil, err
+		}
+	}
 	for _, g := range in.Groups {
 		if err := s.addMember(c, g, dn); err != nil {
 			return nil, err
@@ -425,6 +445,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, sess *sessio
 		Groups   []string            `json:"groups"`
 		OU       string              `json:"ou"`
 		Welcome  bool                `json:"sendWelcome"`
+		EndDate  string              `json:"endDate"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 		fail(w, http.StatusBadRequest, "Invalid request.")
@@ -433,7 +454,7 @@ func (s *Server) createUser(w http.ResponseWriter, r *http.Request, sess *sessio
 	cfg := s.c()
 	var made *createdPerson
 	if !s.withSvc(w, func(c *ldapclient.Client) (err error) {
-		made, err = s.createPerson(c, cfg, newPerson{Username: in.Username, Attrs: in.Attrs, Password: in.Password, Groups: in.Groups, OU: in.OU})
+		made, err = s.createPerson(c, cfg, newPerson{Username: in.Username, Attrs: in.Attrs, Password: in.Password, Groups: in.Groups, OU: in.OU, EndDate: in.EndDate})
 		return
 	}) {
 		return
@@ -519,6 +540,14 @@ func (s *Server) suspendPerson(c *ldapclient.Client, sess *session.Session, dn s
 	act := "user.restore"
 	if suspend {
 		act = "user.suspend"
+	} else if e, err := c.GetAttrs(newDN, []string{endsAttr}); err == nil {
+		// Restoring someone whose end date has passed would only have the next check suspend them again, and a
+		// Linux machine would still refuse them, so the old date goes. A date still in the future stays.
+		if end, ok := endOf(e); ok && lifecycle.Ended(end, time.Now()) {
+			if err := s.setEnd(c, newDN, nil); err == nil {
+				audit(sess, "user.end", newDN, "date", "", "why", "restored after it passed")
+			}
+		}
 	}
 	audit(sess, act, newDN)
 	return newDN, nil
