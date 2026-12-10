@@ -18,7 +18,7 @@ func mailServer(t *testing.T) *Server {
 	cfg.Users.BaseDN, cfg.Admin.GroupDN = "ou=p,dc=x", "cn=admins,dc=x"
 	cfg.Mail = config.Mail{Enabled: true, Host: "smtp.example.org", Port: 587, Security: "starttls", Username: "u", Password: "secret",
 		From: "dapper@example.org", PublicURL: "https://dapper.example.org"}
-	return &Server{store: config.Static(cfg)}
+	return &Server{core: &core{store: config.Static(cfg)}}
 }
 
 func putMail(t *testing.T, s *Server, body any) (*httptest.ResponseRecorder, map[string]any) {

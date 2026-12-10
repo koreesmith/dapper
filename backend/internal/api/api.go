@@ -24,7 +24,8 @@ var Version = "dev"
 
 const cookieName = "dapper_session"
 
-type Server struct {
+// core is the state every Server shares: the settings, the sessions, the rate limiter and so on.
+type core struct {
 	store    *config.Store
 	policy   *policy.Policy
 	sessions *session.Store
@@ -38,15 +39,34 @@ type Server struct {
 	setupToken string // required for the setup wizard while Dapper is unconfigured
 }
 
+// Server answers requests. The one made by New is not tied to a directory (sign-in, setup, health);
+// for each signed-in request the middleware hands the handler a Server bound to the directory the
+// person signed in to (see scope), so s.c(), s.svc() and s.withSvc() always mean that directory.
+type Server struct {
+	*core
+	dir string // "" means the first directory
+}
+
+// scope returns a Server for one directory. It shares all state with s.
+func (s *Server) scope(dir string) *Server { return &Server{core: s.core, dir: dir} }
+
+// inDirectory reports whether dn belongs to this server's directory: it is the directory's suffix or below it.
+func (s *Server) inDirectory(dn string) bool { return config.WithinOrEqual(s.c().Suffix(), dn) }
+
+// outsideDirectory answers a request that names an entry outside the person's directory.
+func outsideDirectory(w http.ResponseWriter) {
+	fail(w, http.StatusForbidden, "That entry isn't in the directory you are signed in to.")
+}
+
 func New(store *config.Store, pol *policy.Policy) *Server {
 	cfg := store.Get()
-	s := &Server{
+	s := &Server{core: &core{
 		store:    store,
 		policy:   pol,
 		limit:    newLimiter(),
 		resets:   resets.NewStore(),
 		sessions: session.NewStore(cfg.Session.IdleTimeout, cfg.Session.MaxAge),
-	}
+	}}
 	if !store.Configured() {
 		s.setupToken = newSetupToken()
 	}
@@ -59,8 +79,18 @@ func New(store *config.Store, pol *policy.Policy) *Server {
 	return s
 }
 
-// c returns the current configuration snapshot.
-func (s *Server) c() *config.Config { return s.store.Get() }
+// c returns the current configuration snapshot for this server's directory.
+func (s *Server) c() *config.Config {
+	if s.dir == "" {
+		return s.store.Get()
+	}
+	if v, ok := s.store.View(s.dir); ok {
+		return v
+	}
+	// The directory was removed while a request was running. Never fall back to another directory:
+	// an empty configuration has no service account, so whatever was about to happen fails.
+	return &config.Config{}
+}
 
 // server returns how to reach the directory, from the current configuration.
 func (s *Server) server() ldapclient.Server {
@@ -75,13 +105,15 @@ func (s *Server) SetupToken() string {
 	return s.setupToken
 }
 
-type handler func(http.ResponseWriter, *http.Request, *session.Session)
+// handler is an API handler that needs a signed-in person. It receives a Server bound to that person's directory.
+type handler func(*Server, http.ResponseWriter, *http.Request, *session.Session)
 
 func (s *Server) Handler(static http.Handler) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
-	mux.HandleFunc("GET /api/me", s.user(s.me))
+	mux.HandleFunc("GET /api/directories", s.directoriesList)
+	mux.HandleFunc("GET /api/me", s.user((*Server).me))
 	mux.HandleFunc("GET /api/password/forgot", s.forgotStatus)
 	mux.HandleFunc("POST /api/password/forgot", s.forgot)
 	mux.HandleFunc("POST /api/password/reset/check", s.resetCheck)
@@ -102,86 +134,86 @@ func (s *Server) Handler(static http.Handler) http.Handler {
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]string{"version": Version}) })
 
 	// Self-service: any signed-in user, limited to their own account and the field policy.
-	mux.HandleFunc("GET /api/me/profile", s.user(s.getProfile))
-	mux.HandleFunc("PATCH /api/me/profile", s.user(s.updateProfile))
-	mux.HandleFunc("POST /api/me/password", s.user(s.changeOwnPassword))
-	mux.HandleFunc("GET /api/me/password-policy", s.user(s.myPasswordPolicy))
-	mux.HandleFunc("GET /api/photo", s.user(s.getPhoto))
-	mux.HandleFunc("PUT /api/me/photo", s.user(s.putOwnPhoto))
-	mux.HandleFunc("DELETE /api/me/photo", s.user(s.deleteOwnPhoto))
-	mux.HandleFunc("PUT /api/admin/user/photo", s.admin(s.putUserPhoto))
-	mux.HandleFunc("DELETE /api/admin/user/photo", s.admin(s.deleteUserPhoto))
+	mux.HandleFunc("GET /api/me/profile", s.user((*Server).getProfile))
+	mux.HandleFunc("PATCH /api/me/profile", s.user((*Server).updateProfile))
+	mux.HandleFunc("POST /api/me/password", s.user((*Server).changeOwnPassword))
+	mux.HandleFunc("GET /api/me/password-policy", s.user((*Server).myPasswordPolicy))
+	mux.HandleFunc("GET /api/photo", s.user((*Server).getPhoto))
+	mux.HandleFunc("PUT /api/me/photo", s.user((*Server).putOwnPhoto))
+	mux.HandleFunc("DELETE /api/me/photo", s.user((*Server).deleteOwnPhoto))
+	mux.HandleFunc("PUT /api/admin/user/photo", s.admin((*Server).putUserPhoto))
+	mux.HandleFunc("DELETE /api/admin/user/photo", s.admin((*Server).deleteUserPhoto))
 
 	// Administration of people, groups and settings.
-	mux.HandleFunc("GET /api/admin/users", s.admin(s.listUsers))
-	mux.HandleFunc("POST /api/admin/users", s.admin(s.createUser))
-	mux.HandleFunc("GET /api/admin/ous", s.admin(s.listOUs))
-	mux.HandleFunc("POST /api/admin/ous", s.admin(s.createOU))
-	mux.HandleFunc("POST /api/admin/ous/rename", s.admin(s.renameOU))
-	mux.HandleFunc("DELETE /api/admin/ou", s.admin(s.deleteOU))
-	mux.HandleFunc("POST /api/admin/user/move", s.admin(s.movePerson))
-	mux.HandleFunc("POST /api/admin/users/import", s.admin(s.importUsers))
-	mux.HandleFunc("POST /api/admin/users/bulk", s.admin(s.bulkUsers))
-	mux.HandleFunc("GET /api/admin/user", s.admin(s.getUser))
-	mux.HandleFunc("PATCH /api/admin/user", s.admin(s.updateUser))
-	mux.HandleFunc("DELETE /api/admin/user", s.admin(s.deleteUser))
+	mux.HandleFunc("GET /api/admin/users", s.admin((*Server).listUsers))
+	mux.HandleFunc("POST /api/admin/users", s.admin((*Server).createUser))
+	mux.HandleFunc("GET /api/admin/ous", s.admin((*Server).listOUs))
+	mux.HandleFunc("POST /api/admin/ous", s.admin((*Server).createOU))
+	mux.HandleFunc("POST /api/admin/ous/rename", s.admin((*Server).renameOU))
+	mux.HandleFunc("DELETE /api/admin/ou", s.admin((*Server).deleteOU))
+	mux.HandleFunc("POST /api/admin/user/move", s.admin((*Server).movePerson))
+	mux.HandleFunc("POST /api/admin/users/import", s.admin((*Server).importUsers))
+	mux.HandleFunc("POST /api/admin/users/bulk", s.admin((*Server).bulkUsers))
+	mux.HandleFunc("GET /api/admin/user", s.admin((*Server).getUser))
+	mux.HandleFunc("PATCH /api/admin/user", s.admin((*Server).updateUser))
+	mux.HandleFunc("DELETE /api/admin/user", s.admin((*Server).deleteUser))
 	mux.HandleFunc("POST /api/admin/user/suspend", s.admin(s.setSuspended(true)))
 	mux.HandleFunc("POST /api/admin/user/restore", s.admin(s.setSuspended(false)))
-	mux.HandleFunc("POST /api/admin/user/password", s.admin(s.resetPassword))
-	mux.HandleFunc("GET /api/admin/groups", s.admin(s.listGroups))
-	mux.HandleFunc("POST /api/admin/groups", s.admin(s.createGroup))
-	mux.HandleFunc("GET /api/admin/group", s.admin(s.getGroup))
-	mux.HandleFunc("DELETE /api/admin/group", s.admin(s.deleteGroup))
-	mux.HandleFunc("GET /api/admin/audit", s.admin(s.listAudit))
-	mux.HandleFunc("GET /api/admin/groups/check", s.admin(s.checkGroups))
-	mux.HandleFunc("POST /api/admin/group/gid", s.admin(s.groupGID))
-	mux.HandleFunc("POST /api/admin/user/gid", s.admin(s.personGID))
+	mux.HandleFunc("POST /api/admin/user/password", s.admin((*Server).resetPassword))
+	mux.HandleFunc("GET /api/admin/groups", s.admin((*Server).listGroups))
+	mux.HandleFunc("POST /api/admin/groups", s.admin((*Server).createGroup))
+	mux.HandleFunc("GET /api/admin/group", s.admin((*Server).getGroup))
+	mux.HandleFunc("DELETE /api/admin/group", s.admin((*Server).deleteGroup))
+	mux.HandleFunc("GET /api/admin/audit", s.admin((*Server).listAudit))
+	mux.HandleFunc("GET /api/admin/groups/check", s.admin((*Server).checkGroups))
+	mux.HandleFunc("POST /api/admin/group/gid", s.admin((*Server).groupGID))
+	mux.HandleFunc("POST /api/admin/user/gid", s.admin((*Server).personGID))
 	mux.HandleFunc("POST /api/admin/group/members", s.admin(s.changeMember(true)))
 	mux.HandleFunc("DELETE /api/admin/group/members", s.admin(s.changeMember(false)))
-	mux.HandleFunc("GET /api/admin/settings", s.admin(s.getSettings))
-	mux.HandleFunc("GET /api/admin/ca", s.admin(s.caGet))
-	mux.HandleFunc("PUT /api/admin/ca", s.admin(s.caPut))
-	mux.HandleFunc("GET /api/admin/connect", s.admin(s.connectGet))
-	mux.HandleFunc("GET /api/admin/migration", s.admin(s.migrationStatus))
-	mux.HandleFunc("POST /api/admin/migration/check", s.admin(s.migrationCheckHandler))
-	mux.HandleFunc("POST /api/admin/migration/copy", s.admin(s.migrationCopy))
-	mux.HandleFunc("POST /api/admin/migration/switch", s.admin(s.migrationSwitch))
-	mux.HandleFunc("POST /api/admin/migration/rollback", s.admin(s.migrationRollback))
-	mux.HandleFunc("POST /api/admin/migration/finish", s.admin(s.migrationFinish))
-	mux.HandleFunc("GET /api/admin/service-accounts", s.admin(s.serviceAccountsList))
-	mux.HandleFunc("POST /api/admin/service-accounts", s.admin(s.serviceAccountCreate))
-	mux.HandleFunc("POST /api/admin/service-accounts/password", s.admin(s.serviceAccountPassword))
-	mux.HandleFunc("POST /api/admin/service-accounts/test", s.admin(s.serviceAccountTestHandler))
-	mux.HandleFunc("DELETE /api/admin/service-account", s.admin(s.serviceAccountDelete))
-	mux.HandleFunc("GET /api/admin/backups", s.admin(s.backupsGet))
-	mux.HandleFunc("POST /api/admin/backups", s.admin(s.backupsCreate))
-	mux.HandleFunc("GET /api/admin/backups/download", s.admin(s.backupsDownload))
-	mux.HandleFunc("GET /api/admin/mail", s.admin(s.mailGet))
-	mux.HandleFunc("PUT /api/admin/mail", s.admin(s.mailPut))
-	mux.HandleFunc("POST /api/admin/mail/test", s.admin(s.mailTest))
-	mux.HandleFunc("POST /api/admin/mail/reminders", s.admin(s.remindersRunNow))
-	mux.HandleFunc("POST /api/admin/settings/check", s.admin(s.checkSettings))
-	mux.HandleFunc("POST /api/admin/settings/containers", s.admin(s.createContainer))
-	mux.HandleFunc("GET /api/admin/server/config", s.admin(s.serverGet))
-	mux.HandleFunc("POST /api/admin/server/preview", s.admin(s.serverPreview))
-	mux.HandleFunc("POST /api/admin/server/apply", s.admin(s.serverApply))
-	mux.HandleFunc("GET /api/admin/overlays", s.admin(s.overlaysGet))
-	mux.HandleFunc("POST /api/admin/overlays/unlock", s.admin(s.overlaysUnlock))
-	mux.HandleFunc("POST /api/admin/overlays/lock", s.admin(s.overlaysLock))
-	mux.HandleFunc("POST /api/admin/overlays/preview", s.admin(s.overlaysPreview))
-	mux.HandleFunc("POST /api/admin/overlays/apply", s.admin(s.overlaysApply))
-	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.admin(s.overlaysRefreshMemberOf))
-	mux.HandleFunc("GET /api/admin/overlays/backup", s.admin(s.overlaysBackup))
-	mux.HandleFunc("PUT /api/admin/settings", s.admin(s.putSettings))
-	mux.HandleFunc("PUT /api/admin/settings/fields", s.admin(s.putFieldPolicy))
+	mux.HandleFunc("GET /api/admin/settings", s.admin((*Server).getSettings))
+	mux.HandleFunc("GET /api/admin/ca", s.admin((*Server).caGet))
+	mux.HandleFunc("PUT /api/admin/ca", s.admin((*Server).caPut))
+	mux.HandleFunc("GET /api/admin/connect", s.admin((*Server).connectGet))
+	mux.HandleFunc("GET /api/admin/migration", s.admin((*Server).migrationStatus))
+	mux.HandleFunc("POST /api/admin/migration/check", s.admin((*Server).migrationCheckHandler))
+	mux.HandleFunc("POST /api/admin/migration/copy", s.admin((*Server).migrationCopy))
+	mux.HandleFunc("POST /api/admin/migration/switch", s.admin((*Server).migrationSwitch))
+	mux.HandleFunc("POST /api/admin/migration/rollback", s.admin((*Server).migrationRollback))
+	mux.HandleFunc("POST /api/admin/migration/finish", s.admin((*Server).migrationFinish))
+	mux.HandleFunc("GET /api/admin/service-accounts", s.admin((*Server).serviceAccountsList))
+	mux.HandleFunc("POST /api/admin/service-accounts", s.admin((*Server).serviceAccountCreate))
+	mux.HandleFunc("POST /api/admin/service-accounts/password", s.admin((*Server).serviceAccountPassword))
+	mux.HandleFunc("POST /api/admin/service-accounts/test", s.admin((*Server).serviceAccountTestHandler))
+	mux.HandleFunc("DELETE /api/admin/service-account", s.admin((*Server).serviceAccountDelete))
+	mux.HandleFunc("GET /api/admin/backups", s.admin((*Server).backupsGet))
+	mux.HandleFunc("POST /api/admin/backups", s.admin((*Server).backupsCreate))
+	mux.HandleFunc("GET /api/admin/backups/download", s.admin((*Server).backupsDownload))
+	mux.HandleFunc("GET /api/admin/mail", s.admin((*Server).mailGet))
+	mux.HandleFunc("PUT /api/admin/mail", s.admin((*Server).mailPut))
+	mux.HandleFunc("POST /api/admin/mail/test", s.admin((*Server).mailTest))
+	mux.HandleFunc("POST /api/admin/mail/reminders", s.admin((*Server).remindersRunNow))
+	mux.HandleFunc("POST /api/admin/settings/check", s.admin((*Server).checkSettings))
+	mux.HandleFunc("POST /api/admin/settings/containers", s.admin((*Server).createContainer))
+	mux.HandleFunc("GET /api/admin/server/config", s.admin((*Server).serverGet))
+	mux.HandleFunc("POST /api/admin/server/preview", s.admin((*Server).serverPreview))
+	mux.HandleFunc("POST /api/admin/server/apply", s.admin((*Server).serverApply))
+	mux.HandleFunc("GET /api/admin/overlays", s.admin((*Server).overlaysGet))
+	mux.HandleFunc("POST /api/admin/overlays/unlock", s.admin((*Server).overlaysUnlock))
+	mux.HandleFunc("POST /api/admin/overlays/lock", s.admin((*Server).overlaysLock))
+	mux.HandleFunc("POST /api/admin/overlays/preview", s.admin((*Server).overlaysPreview))
+	mux.HandleFunc("POST /api/admin/overlays/apply", s.admin((*Server).overlaysApply))
+	mux.HandleFunc("POST /api/admin/overlays/memberof/refresh", s.admin((*Server).overlaysRefreshMemberOf))
+	mux.HandleFunc("GET /api/admin/overlays/backup", s.admin((*Server).overlaysBackup))
+	mux.HandleFunc("PUT /api/admin/settings", s.admin((*Server).putSettings))
+	mux.HandleFunc("PUT /api/admin/settings/fields", s.admin((*Server).putFieldPolicy))
 
 	// Admin-only directory access. Enforced here, not just hidden in the UI.
-	mux.HandleFunc("GET /api/admin/children", s.admin(s.children))
-	mux.HandleFunc("GET /api/admin/entry", s.admin(s.getEntry))
-	mux.HandleFunc("GET /api/admin/search", s.admin(s.search))
-	mux.HandleFunc("POST /api/admin/entry", s.admin(s.addEntry))
-	mux.HandleFunc("PATCH /api/admin/entry", s.admin(s.modifyEntry))
-	mux.HandleFunc("DELETE /api/admin/entry", s.admin(s.deleteEntry))
+	mux.HandleFunc("GET /api/admin/children", s.admin((*Server).children))
+	mux.HandleFunc("GET /api/admin/entry", s.admin((*Server).getEntry))
+	mux.HandleFunc("GET /api/admin/search", s.admin((*Server).search))
+	mux.HandleFunc("POST /api/admin/entry", s.admin((*Server).addEntry))
+	mux.HandleFunc("PATCH /api/admin/entry", s.admin((*Server).modifyEntry))
+	mux.HandleFunc("DELETE /api/admin/entry", s.admin((*Server).deleteEntry))
 
 	if static != nil {
 		mux.Handle("/", static)
@@ -219,24 +251,42 @@ func (s *Server) user(h handler) http.HandlerFunc {
 			failNotSignedIn(w)
 			return
 		}
-		h(w, r, sess)
+		// A directory that has been removed ends the sessions that were in it.
+		if _, ok := s.store.View(sess.Dir); !ok {
+			s.sessions.Delete(sess.ID)
+			failNotSignedIn(w)
+			return
+		}
+		h(s.scope(sess.Dir), w, r, sess)
 	}
 }
 
 func (s *Server) admin(h handler) http.HandlerFunc {
-	return s.user(func(w http.ResponseWriter, r *http.Request, sess *session.Session) {
+	return s.user(func(s *Server, w http.ResponseWriter, r *http.Request, sess *session.Session) {
 		if !sess.IsAdmin {
 			fail(w, http.StatusForbidden, "administrator access required")
 			return
 		}
-		h(w, r, sess)
+		h(s, w, r, sess)
 	})
+}
+
+// directoriesList is what the sign-in page needs to offer a choice. With one directory (every 2.x
+// install) the list is empty and the page shows no picker. Only names are given, never suffixes.
+func (s *Server) directoriesList(w http.ResponseWriter, _ *http.Request) {
+	out := []map[string]string{}
+	if list := s.store.Directories(); len(list) > 1 {
+		for _, d := range list {
+			out = append(out, map[string]string{"id": d.ID, "name": d.Name})
+		}
+	}
+	writeJSON(w, map[string]any{"directories": out})
 }
 
 const loginFailed = "Incorrect username or password."
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Username, Password string }
+	var in struct{ Username, Password, Directory string }
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Username == "" || in.Password == "" {
 		fail(w, http.StatusUnauthorized, loginFailed)
 		return
@@ -247,7 +297,20 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusServiceUnavailable, "Dapper hasn't been set up yet. An administrator needs to finish setup first.")
 		return
 	}
-	ipKey, userKey := "ip:"+clientIP(r), "user:"+strings.ToLower(in.Username)
+	// Which directory? Nothing says (older clients, or only one directory) means the first. An unknown one
+	// gets the same answer as a wrong password, so the sign-in page can't be used to probe for names.
+	dirID := strings.TrimSpace(in.Directory)
+	if dirID == "" {
+		dirID = s.store.Get().Dir
+	}
+	if _, ok := s.store.View(dirID); !ok {
+		audit(nil, "login.failed", in.Username, "ip", clientIP(r), "directory", "unknown")
+		fail(w, http.StatusUnauthorized, loginFailed)
+		return
+	}
+	sc := s.scope(dirID)
+	// Failed attempts are counted per directory: the same name in another directory is another account.
+	ipKey, userKey := "ip:"+clientIP(r), "user:"+dirID+":"+strings.ToLower(in.Username)
 	if s.limit.blocked(ipKey, userKey) {
 		audit(nil, "login.blocked", in.Username, "ip", clientIP(r))
 		w.Header().Set("Retry-After", "600")
@@ -268,12 +331,12 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer svc.Close()
-	if err := svc.Bind(s.c().LDAP.BindDN, s.c().LDAP.BindPassword); err != nil {
+	if err := svc.Bind(sc.c().LDAP.BindDN, sc.c().LDAP.BindPassword); err != nil {
 		log.Printf("login: service account bind failed: %v", err)
 		fail(w, http.StatusBadGateway, "Dapper cannot reach the directory (service account problem). Contact your administrator.")
 		return
 	}
-	dn, err := svc.FindUserDN(s.c().Users.BaseDN, s.c().Users.LoginAttributes, in.Username)
+	dn, err := svc.FindUserDN(sc.c().Users.BaseDN, sc.c().Users.LoginAttributes, in.Username)
 	if err != nil {
 		if !errors.Is(err, ldapclient.ErrInvalidCredentials) {
 			log.Printf("login: user lookup: %v", err)
@@ -281,11 +344,11 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		failed()
 		return
 	}
-	if s.isSuspendedDN(dn) { // the suspended container may sit under the people container
+	if sc.isSuspendedDN(dn) { // the suspended container may sit under the people container
 		failed()
 		return
 	}
-	isAdmin, err := svc.IsMember(s.c().Admin.GroupDN, dn)
+	isAdmin, err := svc.IsMember(sc.c().Admin.GroupDN, dn)
 	if err != nil {
 		log.Printf("login: admin group check: %v", err)
 		fail(w, http.StatusBadGateway, "Could not determine your access level. Contact your administrator.")
@@ -309,14 +372,14 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.limit.reset(ipKey, userKey)
-	sess := s.sessions.Create(dn, isAdmin, conn)
+	sess := s.sessions.Create(dn, isAdmin, dirID, conn)
 	audit(sess, "login", dn)
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: sess.ID, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		Secure:  s.secureCookie(r),
-		Expires: time.Now().Add(s.c().Session.MaxAge),
+		Expires: time.Now().Add(sc.c().Session.MaxAge),
 	})
-	s.me(w, r, sess)
+	sc.me(w, r, sess)
 }
 
 func (s *Server) secureCookie(r *http.Request) bool {
@@ -335,8 +398,14 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) me(w http.ResponseWriter, _ *http.Request, sess *session.Session) {
+	dir := map[string]string{"id": sess.Dir}
+	for _, d := range s.store.Directories() {
+		if d.ID == sess.Dir {
+			dir["name"], dir["suffix"] = d.Name, d.Suffix
+		}
+	}
 	out := map[string]any{
-		"dn": sess.DN, "isAdmin": sess.IsAdmin, "name": sess.DN,
+		"dn": sess.DN, "isAdmin": sess.IsAdmin, "name": sess.DN, "directory": dir,
 		"features": map[string]any{
 			"groups":            s.groupsEnabled(),
 			"suspendByMove":     s.c().Users.SuspendedBaseDN != "",
@@ -371,6 +440,10 @@ func (s *Server) children(w http.ResponseWriter, r *http.Request, _ *session.Ses
 	if dn == "" {
 		dn = s.rootDN()
 	}
+	if !s.inDirectory(dn) {
+		outsideDirectory(w)
+		return
+	}
 	var res []ldapclient.Entry
 	if s.withSvc(w, func(c *ldapclient.Client) (err error) { res, err = c.Children(dn); return }) {
 		writeJSON(w, res)
@@ -378,8 +451,13 @@ func (s *Server) children(w http.ResponseWriter, r *http.Request, _ *session.Ses
 }
 
 func (s *Server) getEntry(w http.ResponseWriter, r *http.Request, _ *session.Session) {
+	dn := r.URL.Query().Get("dn")
+	if !s.inDirectory(dn) {
+		outsideDirectory(w)
+		return
+	}
 	var res *ldapclient.Entry
-	if s.withSvc(w, func(c *ldapclient.Client) (err error) { res, err = c.Get(r.URL.Query().Get("dn")); return }) {
+	if s.withSvc(w, func(c *ldapclient.Client) (err error) { res, err = c.Get(dn); return }) {
 		writeJSON(w, res)
 	}
 }
@@ -389,6 +467,10 @@ func (s *Server) search(w http.ResponseWriter, r *http.Request, _ *session.Sessi
 	base := q.Get("base")
 	if base == "" {
 		base = s.rootDN()
+	}
+	if !s.inDirectory(base) {
+		outsideDirectory(w)
+		return
 	}
 	var res []ldapclient.Entry
 	if s.withSvc(w, func(c *ldapclient.Client) (err error) { res, err = c.Search(base, q.Get("filter"), 200); return }) {
@@ -400,6 +482,10 @@ func (s *Server) addEntry(w http.ResponseWriter, r *http.Request, sess *session.
 	var e ldapclient.Entry
 	if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
 		fail(w, http.StatusBadRequest, "Invalid request.")
+		return
+	}
+	if !s.inDirectory(e.DN) {
+		outsideDirectory(w)
 		return
 	}
 	if s.withSvc(w, func(c *ldapclient.Client) error { return c.Add(e) }) {
@@ -415,6 +501,10 @@ func (s *Server) modifyEntry(w http.ResponseWriter, r *http.Request, sess *sessi
 		return
 	}
 	dn := r.URL.Query().Get("dn")
+	if !s.inDirectory(dn) {
+		outsideDirectory(w)
+		return
+	}
 	if s.withSvc(w, func(c *ldapclient.Client) error { return c.Modify(dn, ch) }) {
 		audit(sess, "raw.modify", dn)
 		writeJSON(w, map[string]string{"status": "ok"})
@@ -423,6 +513,10 @@ func (s *Server) modifyEntry(w http.ResponseWriter, r *http.Request, sess *sessi
 
 func (s *Server) deleteEntry(w http.ResponseWriter, r *http.Request, sess *session.Session) {
 	dn := r.URL.Query().Get("dn")
+	if !s.inDirectory(dn) {
+		outsideDirectory(w)
+		return
+	}
 	if s.withSvc(w, func(c *ldapclient.Client) error { return c.Delete(dn) }) {
 		audit(sess, "raw.delete", dn)
 		writeJSON(w, map[string]string{"status": "ok"})

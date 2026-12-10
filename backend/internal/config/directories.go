@@ -1,8 +1,12 @@
 package config
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"strings"
+
+	"github.com/go-ldap/ldap/v3"
 )
 
 // Directory is one directory (naming context, such as dc=example,dc=com) that Dapper manages on a
@@ -215,4 +219,64 @@ func (s *Store) View(id string) (*Config, bool) {
 		}
 	}
 	return nil, false
+}
+
+// Suffix is the suffix of the directory these settings describe, such as dc=example,dc=com.
+func (c *Settings) Suffix() string {
+	for _, d := range c.Directories {
+		if d.ID == c.Dir && d.Suffix != "" {
+			return d.Suffix
+		}
+	}
+	return SuffixOf(c.Users.BaseDN)
+}
+
+// WithinOrEqual reports whether dn is base or lies below it. Names are compared the way the directory
+// does (case and spacing don't matter). An unreadable name is never within anything.
+func WithinOrEqual(base, dn string) bool {
+	b, err1 := ldap.ParseDN(base)
+	d, err2 := ldap.ParseDN(dn)
+	if err1 != nil || err2 != nil || len(b.RDNs) == 0 {
+		return false
+	}
+	return b.AncestorOfFold(d) || b.EqualFold(d)
+}
+
+// validateDirectories checks the list as a whole: every directory has its own name and suffix, no suffix
+// sits inside another, and every container a directory names lies inside that directory's own suffix, so
+// a directory can never be pointed at another one's entries.
+func validateDirectories(list []Directory) error {
+	ids := map[string]bool{}
+	for i, d := range list {
+		if d.ID == "" || strings.ContainsAny(d.ID, " /?#&\t\n") {
+			return errors.New("every directory needs a short name without spaces")
+		}
+		if ids[strings.ToLower(d.ID)] {
+			return fmt.Errorf("there are two directories called %q", d.ID)
+		}
+		ids[strings.ToLower(d.ID)] = true
+		if d.Suffix == "" {
+			continue // an external server: Dapper doesn't know the suffix, and there is only one directory
+		}
+		if _, err := ldap.ParseDN(d.Suffix); err != nil {
+			return fmt.Errorf("%q isn't a valid directory name", d.Suffix)
+		}
+		for _, other := range list[:i] {
+			if other.Suffix != "" && (WithinOrEqual(other.Suffix, d.Suffix) || WithinOrEqual(d.Suffix, other.Suffix)) {
+				return fmt.Errorf("the directories %q and %q overlap", other.Suffix, d.Suffix)
+			}
+		}
+		if len(list) < 2 {
+			continue // one directory can't reach into another; don't turn away a working 2.x setup
+		}
+		for what, dn := range map[string]string{
+			"users container": d.Users.BaseDN, "suspended-people container": d.Users.SuspendedBaseDN,
+			"groups container": d.Groups.BaseDN, "administrators group": d.Admin.GroupDN,
+		} {
+			if dn != "" && !WithinOrEqual(d.Suffix, dn) {
+				return fmt.Errorf("the %s of %q (%s) must be inside %s", what, d.ID, dn, d.Suffix)
+			}
+		}
+	}
+	return nil
 }

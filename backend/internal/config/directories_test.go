@@ -251,3 +251,94 @@ func TestNewInstallCreatesTheFirstDirectoryOnSave(t *testing.T) {
 		t.Fatal("nothing to keep on a new install")
 	}
 }
+
+func dirFor(id, suffix string) Directory {
+	return Directory{
+		ID: id, Name: id, Suffix: suffix, BindDN: "cn=svc," + suffix, BindPassword: "p",
+		Users:  Users{BaseDN: "ou=People," + suffix},
+		Groups: Groups{BaseDN: "ou=Group," + suffix},
+		Admin:  Admin{GroupDN: "cn=admins,ou=Group," + suffix},
+	}
+}
+
+func TestDirectoryListIsValidated(t *testing.T) {
+	good := []Directory{dirFor("a", "dc=a,dc=com"), dirFor("b", "dc=b,dc=com")}
+	if err := validateDirectories(good); err != nil {
+		t.Fatalf("a good list: %v", err)
+	}
+
+	bad := func(name string, mutate func(l []Directory), want string) {
+		t.Helper()
+		l := append([]Directory(nil), good...)
+		mutate(l)
+		err := validateDirectories(l)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: want an error mentioning %q, got %v", name, want, err)
+		}
+	}
+	bad("same name", func(l []Directory) { l[1].ID = "A" }, "two directories")
+	bad("no name", func(l []Directory) { l[1].ID = "" }, "short name")
+	bad("name with a slash", func(l []Directory) { l[1].ID = "x/y" }, "short name")
+	bad("same suffix", func(l []Directory) { l[1] = dirFor("b", "dc=a,dc=com") }, "overlap")
+	bad("nested suffix", func(l []Directory) { l[1] = dirFor("b", "dc=hr,dc=a,dc=com") }, "overlap")
+	bad("parent suffix", func(l []Directory) { l[1] = dirFor("c", "dc=com") }, "overlap")
+	bad("users container in the other directory", func(l []Directory) { l[1].Users.BaseDN = "ou=People,dc=a,dc=com" }, "must be inside")
+	bad("groups container in the other directory", func(l []Directory) { l[1].Groups.BaseDN = "ou=Group,dc=a,dc=com" }, "must be inside")
+	bad("admin group in the other directory", func(l []Directory) { l[1].Admin.GroupDN = "cn=admins,ou=Group,dc=a,dc=com" }, "must be inside")
+	bad("suspended container in the other directory", func(l []Directory) { l[1].Users.SuspendedBaseDN = "ou=Suspended,dc=a,dc=com" }, "must be inside")
+	bad("look-alike suffix", func(l []Directory) { l[1].Users.BaseDN = "ou=People,dc=xb,dc=com" }, "must be inside")
+	bad("not a name", func(l []Directory) { l[1].Suffix = "not a dn" }, "isn't a valid")
+
+	// Spacing and case in the suffix don't matter.
+	l := append([]Directory(nil), good...)
+	l[1].Users.BaseDN = "OU=People, DC=B, DC=com"
+	if err := validateDirectories(l); err != nil {
+		t.Errorf("DN spelling must not matter: %v", err)
+	}
+}
+
+func TestOneDirectoryKeepsAWorkingTwoXSetupSavable(t *testing.T) {
+	// A 2.x install whose containers are not all under the suffix taken from the users container must
+	// still be able to save its settings; the containment rule is for telling directories apart.
+	s, _ := openIn(t, strings.Replace(oldFile, "baseDN: ou=Group,dc=example,dc=org", "baseDN: ou=Group,o=elsewhere", 1))
+	if err := s.Save(s.Merge(s.Get().Settings)); err != nil {
+		t.Fatalf("an unusual single-directory setup must stay savable: %v", err)
+	}
+}
+
+func TestSaveRefusesADirectoryThatReachesIntoAnother(t *testing.T) {
+	s, _ := openIn(t, oldFile)
+	cfg := s.Merge(s.Get().Settings)
+	other := dirFor("acme", "dc=acme,dc=com")
+	other.Users.BaseDN = "ou=People,dc=example,dc=org" // the first directory's people
+	cfg.Directories = append(append([]Directory(nil), cfg.Directories...), other)
+	err := s.Save(cfg)
+	if err == nil || !strings.Contains(err.Error(), "must be inside") {
+		t.Fatalf("saving must refuse a directory pointing at another: %v", err)
+	}
+	if len(s.Get().Directories) != 1 {
+		t.Fatal("a refused save must change nothing")
+	}
+}
+
+func TestWithinOrEqual(t *testing.T) {
+	for _, c := range []struct {
+		base, dn string
+		want     bool
+	}{
+		{"dc=a,dc=com", "dc=a,dc=com", true},
+		{"dc=a,dc=com", "ou=x,dc=a,dc=com", true},
+		{"DC=A, DC=com", "uid=x,ou=y,dc=a,dc=COM", true},
+		{"dc=a,dc=com", "dc=com", false},
+		{"dc=a,dc=com", "dc=b,dc=com", false},
+		{"dc=a,dc=com", "uid=x,dc=xa,dc=com", false},
+		{"dc=a,dc=com", "cn=config", false},
+		{"dc=a,dc=com", "", false},
+		{"", "dc=a,dc=com", false},
+		{"dc=a,dc=com", "garbage", false},
+	} {
+		if got := WithinOrEqual(c.base, c.dn); got != c.want {
+			t.Errorf("WithinOrEqual(%q, %q) = %v, want %v", c.base, c.dn, got, c.want)
+		}
+	}
+}
