@@ -52,6 +52,35 @@ image is built, so `docker compose up -d --build` is all it takes. If you see "d
 checkout (before 2.1.0 the version came from `DAPPER_VERSION`), so update the checkout and build again. A
 `DAPPER_VERSION` line left in your `.env` from earlier versions is no longer used and can be deleted. Images pulled from `ghcr.io/koreesmith/dapper:<version>` already carry their version.
 
+## From 2.x to 3.0.0
+
+Back up the data volume first (above). Nothing has to be done by hand, but know what changes:
+
+- **Settings.** `settings.yaml` now holds a list of directories. A 2.x file is read as one directory, and rewritten in
+  the new shape the first time Dapper saves settings. The file as it was is kept next to it as `settings.yaml.2x`, byte
+  for byte. To go back to 2.x, stop Dapper, put that copy back as `settings.yaml`, and start the old version. Anything
+  you changed after upgrading (a second directory, passkeys, end dates, email wording) is not in the old file, and 2.x
+  ignores it.
+- **Everyone is signed out once.** Sessions are kept in memory, so the restart ends them. Nothing else about sign-in
+  changes with one directory: there is no directory picker and no new questions.
+- **Administrators.** The members of your administrators group are the directory's administrators, and are also the
+  **server administrators** (the first directory's administrators group is the designated group). Nothing changes for a
+  one-directory install. If you add directories later, you can choose a different group under **Directories, Server
+  administrators**.
+- **The Dapper-run server image upgrades separately.** To add a second directory, or to back up one directory, the
+  server needs the new helper scripts, and the schema that gives group members end dates. Rebuild and recreate only the
+  server: `docker compose -f docker-compose.yml -f docker-compose.server.yml up -d --build openldap`. An existing
+  server without the schema can add it from **Server, Schemas** instead; account end dates work without it. Backups made
+  before 3.0.0 restore as they always did.
+- **A server you run yourself** stays one directory per Dapper. The multi-directory pages do not appear.
+- **New things that are off until you set them up:** passkeys (they need Dapper's web address, on https, under
+  **Email**; see [passkeys.md](passkeys.md)), editable email wording, end dates and their reminders
+  ([end-dates.md](end-dates.md)), and importing a domain from another server ([importing.md](importing.md)).
+- **Activity records** made before 3.0.0 belong to the first directory.
+
+This path is tested: `make e2e-directories` sets up a real 2.1.0 install, stops it, starts this version on the same data
+volume, and checks the points above before going on to a second directory.
+
 ## Things to know when running it
 
 - **One instance.** Sessions are kept in memory, so run a single copy. Restarting Dapper signs everyone out; nothing

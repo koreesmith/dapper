@@ -94,6 +94,7 @@ try {
   await p.getByRole("link", { name: "Email" }).click();
   const ends = p.locator(".panel", { has: p.getByRole("heading", { name: "Account end dates" }) });
   await ends.waitFor();
+  await ends.getByRole("heading", { name: "Coming up" }).waitFor(); // the panel shows its heading while it is still loading
   ok("upcoming ends are listed", (await ends.innerText()).includes(`Hal ${last}`) && (await ends.innerText()).includes("Carl Test"));
   await ends.getByRole("button", { name: "Check now" }).click();
   await ends.getByText(/Checked\. 0 accounts suspended/).waitFor();
