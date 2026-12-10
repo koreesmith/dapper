@@ -146,7 +146,7 @@ func TestImportChecklistFitsAnImport(t *testing.T) {
 			t.Errorf("the checklist should mention %q:\n%s", want, all)
 		}
 	}
-	for _, not := range []string{"Rollback", "rollback", "Password expiry clocks", "—"} {
+	for _, not := range []string{"Rollback", "rollback", "Password expiry clocks", "\u2014"} {
 		if strings.Contains(all, not) {
 			t.Errorf("an import has no %q:\n%s", not, all)
 		}
